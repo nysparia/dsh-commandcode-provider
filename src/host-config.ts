@@ -2,13 +2,14 @@ import { normalizeApiBase } from './api-routes.ts'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import type { SessionTitleEffort, CommandCodeConnectionOptions } from './request-options.ts'
-import { DEFAULT_API_BASE, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './connection-defaults.ts'
+import { DEFAULT_API_BASE, DEFAULT_HEADER_TIMEOUT_MAX_RETRIES, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './connection-defaults.ts'
 import type { CommandCodeAccountConfig, CommandCodeModelAccountRule, CommandCodeAccountSelection } from './accounts.ts'
 import type { EnrollmentRecord } from './enrollment-wire.ts'
 import z from '@deepseek-ai/schemastery'
 import { markVolatileFields } from './config-volatile.ts'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { MAX_TRANSPORT_MAX_RETRIES } from './transport-retry.ts'
+import { MAX_RETRY_BUDGET } from './transient-retry.ts'
 import { CONTEXT_WINDOW_MIN, CONTEXT_WINDOW_MAX, isValidContextWindow, readContextWindowOverrides } from './context-window.ts'
 import { OMIT_OUTPUT_TOKENS, MAX_OUTPUT_TOKEN_LIMIT, isValidMaxOutputTokens } from './output-budget.ts'
 import { type CredentialRef, credentialRef } from '@deepseek-ai/dsh-credentials'
@@ -58,6 +59,18 @@ export interface Config {
    * capped here (issue #39). 0 surfaces every transport failure immediately.
    */
   transportMaxRetries?: number
+  /**
+   * Ordinary transient failures (SERVER, EMPTY_RESPONSE, THROTTLED,
+   * REASONING_LIMIT, TIMEOUT) one request absorbs before the failure surfaces;
+   * defaults to 3. 0 surfaces every such failure immediately.
+   */
+  transientMaxRetries?: number
+  /**
+   * Consecutive header timeouts on one unchanged payload to retry before the
+   * failure becomes terminal; defaults to 3 (four attempts). 0 stops after the
+   * first timeout.
+   */
+  headerTimeoutMaxRetries?: number
   /**
    * Whether the model picker hides models above the account's subscription
    * tier; defaults to true. The filter fails open (unknown plan, billing
@@ -247,6 +260,8 @@ export const Config: z<Config> = z.object(markVolatileFields({
   streamIdleTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS),
   offloadSeenImagesForCache: z.boolean().default(false),
   transportMaxRetries: z.number().min(0).max(MAX_TRANSPORT_MAX_RETRIES),
+  transientMaxRetries: z.number().min(0).max(MAX_RETRY_BUDGET),
+  headerTimeoutMaxRetries: z.number().min(0).max(MAX_RETRY_BUDGET),
   filterModelsByPlan: z.boolean(),
   visibleModels: z.array(z.string()),
   modelVisibility: z.dict(z.boolean()),
@@ -317,6 +332,7 @@ export function resolveAdapterOptions(config: Config): ResolvedCommandCodeOption
     modelsCachePath: config.modelsCachePath ?? DEFAULT_MODELS_CACHE_PATH,
     requestTimeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
     streamIdleTimeoutMs: config.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+    headerTimeoutMaxRetries: config.headerTimeoutMaxRetries ?? DEFAULT_HEADER_TIMEOUT_MAX_RETRIES,
     offloadSeenImagesForCache: config.offloadSeenImagesForCache === true,
     filterModelsByPlan: config.filterModelsByPlan ?? true,
     visibleModels: Array.isArray(config.visibleModels)

@@ -20,6 +20,7 @@ import {
   transportBudgetMessage,
   transportResetAction,
 } from '../src/transport-retry.ts'
+import { MAX_RETRY_BUDGET } from '../src/transient-retry.ts'
 
 /** Minimally-shaped stand-ins for the harness's agent and waterfall contract. */
 interface FakeAgent { readonly id: string }
@@ -235,10 +236,14 @@ test('the Host schema bound is the ceiling the module exports', async () => {
   // mirrors the bound as a literal: one below this rejects a value the Host
   // accepts, one above lets a draft through the Host then refuses.
   const { Config } = await import('../src/index.ts')
-  const field = (Config as unknown as { dict: Record<string, { meta?: { min?: number; max?: number } }> })
-    .dict.transportMaxRetries
+  const dict = (Config as unknown as { dict: Record<string, { meta?: { min?: number; max?: number } }> }).dict
+  const field = dict.transportMaxRetries
   assert.equal(field?.meta?.min, 0)
   assert.equal(field?.meta?.max, MAX_TRANSPORT_MAX_RETRIES)
+  for (const name of ['transientMaxRetries', 'headerTimeoutMaxRetries'] as const) {
+    assert.equal(dict[name]?.meta?.min, 0, `${name} min`)
+    assert.equal(dict[name]?.meta?.max, MAX_RETRY_BUDGET, `${name} max`)
+  }
 })
 
 test('the capped failure names the budget, the proxy check, and is bilingual', () => {

@@ -55,3 +55,10 @@ test('transientBudgetMessage includes the retry cap, error code, and underlying 
   assert.match(text, /SERVER/)
   assert.match(text, /HTTP 520 upstream failure/)
 })
+
+test('临时故障预算可配置', () => {
+  const agent = {}
+  assert.equal(absorbTransientFailure(agent, 'SERVER', 1), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'SERVER', 1), 'exhausted')
+  assert.equal(absorbTransientFailure({}, 'SERVER', 0), 'exhausted')
+})

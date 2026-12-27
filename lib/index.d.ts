@@ -60,6 +60,12 @@ interface CommandCodeConnectionOptions {
   /** Milliseconds a stream may stall before it is treated as a dead connection (default 300s). */
   streamIdleTimeoutMs: number;
   /**
+   * Consecutive header timeouts on one unchanged payload to retry before the
+   * failure becomes terminal (default 3, i.e. four attempts). Absent means the
+   * default, so existing programmatic callers keep their behavior.
+   */
+  headerTimeoutMaxRetries?: number;
+  /**
    * Opt-in CLI cache mitigation: after this same model has answered with an
    * image in its history, ask dsh's durable image-offload surface to replace
    * that image before the next replay. This protects the growing text prefix
@@ -596,6 +602,18 @@ interface Config {
    * capped here (issue #39). 0 surfaces every transport failure immediately.
    */
   transportMaxRetries?: number;
+  /**
+   * Ordinary transient failures (SERVER, EMPTY_RESPONSE, THROTTLED,
+   * REASONING_LIMIT, TIMEOUT) one request absorbs before the failure surfaces;
+   * defaults to 3. 0 surfaces every such failure immediately.
+   */
+  transientMaxRetries?: number;
+  /**
+   * Consecutive header timeouts on one unchanged payload to retry before the
+   * failure becomes terminal; defaults to 3 (four attempts). 0 stops after the
+   * first timeout.
+   */
+  headerTimeoutMaxRetries?: number;
   /**
    * Whether the model picker hides models above the account's subscription
    * tier; defaults to true. The filter fails open (unknown plan, billing

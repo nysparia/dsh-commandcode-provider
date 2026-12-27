@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { absorbTransientFailure, resetTransientFailures, transientBudgetMessage } from './transient-retry.ts'
+import { MAX_RETRY_BUDGET, TRANSIENT_MAX_RETRIES, absorbTransientFailure, resetTransientFailures, transientBudgetMessage } from './transient-retry.ts'
 import {
   DEFAULT_TRANSPORT_MAX_RETRIES,
   MAX_TRANSPORT_MAX_RETRIES,
@@ -11,7 +11,12 @@ import {
 } from './transport-retry.ts'
 
 /** 宿主负责事件顺序和计数重置，等待与实际重试由引擎负责。 */
-export function registerRetryHooks(ctx: Context, providerId: string, readBudget: () => number | undefined): void {
+export function registerRetryHooks(
+  ctx: Context,
+  providerId: string,
+  readBudget: () => number | undefined,
+  readTransientBudget: () => number | undefined = () => undefined,
+): void {
   // Bounded retry for TRANSPORT failures (issue #39). The route policy allows
   // long recovery for a confirmed usage window; ordinary 520s now have their
   // own three-retry cap. A connection that cannot be established needs its
@@ -28,6 +33,11 @@ export function registerRetryHooks(ctx: Context, providerId: string, readBudget:
     const value = readBudget()
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return DEFAULT_TRANSPORT_MAX_RETRIES
     return Math.min(Math.trunc(value), MAX_TRANSPORT_MAX_RETRIES)
+  }
+  const transientMaxRetries = (): number => {
+    const value = readTransientBudget()
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return TRANSIENT_MAX_RETRIES
+    return Math.min(Math.trunc(value), MAX_RETRY_BUDGET)
   }
   // `async` is a type-level requirement, not a behavior change: the waterfall's
   // listener contract is `=> Promise<RequestErrorAction>`, and only an `async`
@@ -54,8 +64,8 @@ export function registerRetryHooks(ctx: Context, providerId: string, readBudget:
     if (signal.aborted || provider !== providerId) return next()
     const session: unknown = Reflect.get(agent, 'session')
     if (typeof session === 'object' && session !== null) sessionAgents.set(session, agent)
-    if (absorbTransientFailure(agent, failure.code) === 'exhausted') {
-      throw new Error(transientBudgetMessage(failure.code, failure.message))
+    if (absorbTransientFailure(agent, failure.code, transientMaxRetries()) === 'exhausted') {
+      throw new Error(transientBudgetMessage(failure.code, failure.message, transientMaxRetries()))
     }
     // 官方重试器可以直接作出决定，计数必须先于它，退避仍由它负责。
     const budget = transportMaxRetries()

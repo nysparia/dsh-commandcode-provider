@@ -132,3 +132,9 @@ export const MODELS_TIMEOUT_MS = 10_000
 export const DEFAULT_REQUEST_TIMEOUT_MS = 300_000
 /** Stream idle timeout: a generation that stalls this long is a dead connection. */
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
+/**
+ * Consecutive header timeouts on one unchanged payload to retry before the
+ * failure becomes terminal (default 3, i.e. four attempts). Configurable via
+ * `headerTimeoutMaxRetries`; this is the default.
+ */
+export const DEFAULT_HEADER_TIMEOUT_MAX_RETRIES = 3

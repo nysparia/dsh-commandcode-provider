@@ -10,7 +10,7 @@ import type { GenerateOptions, CommandCodeConnectionOptions } from './request-op
 import type { RequestTiming } from './request-timing.ts'
 import { zdrModeFor } from './zdr.ts'
 import { IDENTITY_ENCODING_HEADER } from './response-encoding.ts'
-import { COMMAND_CODE_CLI_VERSION } from './connection-defaults.ts'
+import { COMMAND_CODE_CLI_VERSION, DEFAULT_HEADER_TIMEOUT_MAX_RETRIES } from './connection-defaults.ts'
 
 /**
  * Command Code Provider API 要求的会话头名称。
@@ -107,6 +107,8 @@ function headersTimeoutError(input: {
   body: string
   timeoutMs: number
   cause: unknown
+  /** Consecutive-timeout retry budget; absent means the default. */
+  maxRetries?: number
 }): LlmError {
   const { protocol, endpoint, timeoutMs, cause } = input
   const bytes = utf8ByteLength(input.body)
@@ -158,11 +160,14 @@ export class HeaderTimeoutHistory {
 
   timeout(scope: string, input: Parameters<typeof headersTimeoutError>[0]): LlmError {
     const { timeoutMs } = input
+    const maxRetries = input.maxRetries ?? DEFAULT_HEADER_TIMEOUT_MAX_RETRIES
     const fingerprint = createHash('sha256').update(input.body).digest('hex')
     const last = this.streaks.get(scope)
     const count = last?.fingerprint === fingerprint ? last.count + 1 : 1
     this.streaks.delete(scope)
-    if (count < 3) {
+    // `count` is attempts, `maxRetries` is retries after the first attempt:
+    // escalate once the attempts exceed the retry budget.
+    if (count <= maxRetries) {
       // 重新插入会将活跃项排到队尾，最多保留 200 个未结束的计数。
       if (this.streaks.size >= 200) {
         const oldest = this.streaks.keys().next().value
@@ -170,6 +175,14 @@ export class HeaderTimeoutHistory {
       }
       this.streaks.set(scope, { fingerprint, count })
       return headersTimeoutError(input)
+    }
+    const advice = headersTimeoutAdvice(input.protocol, timeoutMs)
+    if (advice.cause === 'upstream-first-token') {
+      return bilingual(
+        'PROVIDER_HTTP_ERROR',
+        `Command Code API stopped retrying: the upstream model did not emit its first token within ${timeoutMs}ms on ${count} consecutive attempts at the same request. This is a slow upstream, not a network blip — raise "Request timeout" in the plugin's advanced settings, or compact the session / start a new one.`,
+        `Command Code API 已停止重试：同一请求连续 ${count} 次在 ${timeoutMs} 毫秒内都没有等到上游模型吐出第一个 token。这是上游慢，不是网络抖动——可在插件「高级」设置里调大「请求超时」，或压缩上下文 / 新开会话。`,
+      )
     }
     return bilingual(
       'PROVIDER_HTTP_ERROR',
@@ -353,6 +366,7 @@ export async function connectGenerate(
       throw deps.headerTimeouts.timeout(scope, {
         protocol, endpoint, body: serializedBody,
         timeoutMs: connection.requestTimeoutMs, cause: error,
+        maxRetries: connection.headerTimeoutMaxRetries ?? DEFAULT_HEADER_TIMEOUT_MAX_RETRIES,
       })
     }
     // fetch wraps every transport failure (DNS, refused connection, TLS,

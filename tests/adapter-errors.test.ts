@@ -318,7 +318,7 @@ test('the suggested budget doubles a long timeout instead of flooring it at 5 mi
   assert.equal(headersTimeoutAdvice('cli', 30_000).suggestionMs, undefined)
 })
 
-test('three consecutive header timeouts on one payload stop the retry loop', async () => {
+test('four consecutive header timeouts on one payload stop the retry loop', async () => {
   // `maxRetries: 1000` with a 500 ms → 15 min backoff is right for a provider
   // that names its own reset, and wrong for a gateway that says nothing: the
   // reporter's identical multi-megabyte body was re-sent for hours.
@@ -334,14 +334,35 @@ test('three consecutive header timeouts on one payload stop the retry loop', asy
   const first = await generateFailure(adapter)
   const second = await generateFailure(adapter)
   const third = await generateFailure(adapter)
+  const fourth = await generateFailure(adapter)
   assert.equal(first.code, 'TIMEOUT', 'the first silence is still retried')
   assert.equal(second.code, 'TIMEOUT', 'the second is still retried')
-  assert.equal(third.code, 'PROVIDER_HTTP_ERROR', 'the third leaves the whitelist')
-  assert.match(third.message, /已停止重试/)
-  assert.match(third.message, /连续 3 次/)
-  // The streak resets, so a later burst has to earn its own three attempts.
-  const fourth = await generateFailure(adapter)
-  assert.equal(fourth.code, 'TIMEOUT')
+  assert.equal(third.code, 'TIMEOUT', 'the third is still retried')
+  assert.equal(fourth.code, 'PROVIDER_HTTP_ERROR', 'the fourth leaves the whitelist')
+  assert.match(fourth.message, /已停止重试/)
+  assert.match(fourth.message, /连续 4 次/)
+  // The streak resets, so a later burst has to earn its own four attempts.
+  const fifth = await generateFailure(adapter)
+  assert.equal(fifth.code, 'TIMEOUT')
+})
+
+test('headerTimeoutMaxRetries 可配置，且升级文案按协议区分', async () => {
+  const adapter = makeAdapter({
+    options: () => ({
+      apiBase: 'https://api.commandcode.ai', workingDir: '/tmp/project',
+      modelsCachePath: '',
+      requestTimeoutMs: 30, streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+      protocol: 'openai' as const,
+      headerTimeoutMaxRetries: 1,
+    }),
+    fetchImpl: neverSettlingFetch(),
+  })
+  const first = await generateFailure(adapter)
+  const second = await generateFailure(adapter)
+  assert.equal(first.code, 'TIMEOUT')
+  assert.equal(second.code, 'PROVIDER_HTTP_ERROR')
+  assert.match(second.message, /上游模型吐出第一个 token/)
+  assert.match(second.message, /连续 2 次/)
 })
 
 test('an answered request ends a header-timeout streak', async () => {
@@ -368,6 +389,7 @@ test('an answered request ends a header-timeout streak', async () => {
   })
   assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
   assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
+  assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
   silent = false
   // A streamed answer proves the gateway answered, whatever the status was.
   // Same sessionId as generateFailure()'s calls: the streak is now keyed by
@@ -379,8 +401,9 @@ test('an answered request ends a header-timeout streak', async () => {
   silent = true
   assert.equal((await generateFailure(adapter)).code, 'TIMEOUT', 'the streak restarted after the answer')
   assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
-  const third = await generateFailure(adapter)
-  assert.equal(third.code, 'PROVIDER_HTTP_ERROR', 'and only then escalates again')
+  assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
+  const fourth = await generateFailure(adapter)
+  assert.equal(fourth.code, 'PROVIDER_HTTP_ERROR', 'and only then escalates again')
 })
 
 /** Like {@link generateFailure}, but with a caller-chosen sessionId instead of the fixed probe one. */
@@ -420,8 +443,9 @@ test('concurrent sessions keep independent header-timeout streaks', async () => 
   assert.equal((await generateFailureAs(adapter, 'session-a')).code, 'TIMEOUT')
   assert.equal((await generateFailureAs(adapter, 'session-b')).code, 'TIMEOUT')
   assert.equal((await generateFailureAs(adapter, 'session-a')).code, 'TIMEOUT', 'session-a is still only on its 2nd timeout')
-  const sessionAThird = await generateFailureAs(adapter, 'session-a')
-  assert.equal(sessionAThird.code, 'PROVIDER_HTTP_ERROR', 'session-a reaches its own 3rd consecutive timeout')
+  assert.equal((await generateFailureAs(adapter, 'session-a')).code, 'TIMEOUT', 'session-a is still only on its 3rd timeout')
+  const sessionAFourth = await generateFailureAs(adapter, 'session-a')
+  assert.equal(sessionAFourth.code, 'PROVIDER_HTTP_ERROR', 'session-a reaches its own 4th consecutive timeout')
   const sessionBSecond = await generateFailureAs(adapter, 'session-b')
   assert.equal(sessionBSecond.code, 'TIMEOUT', 'session-b is unaffected by session-a escalating, and is only on its 2nd timeout')
 })
@@ -460,8 +484,9 @@ test('超时定级复用已序列化的正文，不再为算指纹重新遍历�
   assert.equal(await failure(), 'TIMEOUT')
   assert.equal(passes, 1, '一次超时只应遍历一次正文')
   assert.equal(await failure(), 'TIMEOUT')
+  assert.equal(await failure(), 'TIMEOUT')
   assert.equal(await failure(), 'PROVIDER_HTTP_ERROR', '字节相同就必须升级，遍历次数不该改变语义')
-  assert.equal(passes, 3, '每次调用只序列化一次，超时定级复用那一份')
+  assert.equal(passes, 4, '每次调用只序列化一次，超时定级复用那一份')
 })
 test('a session-less call keeps the old single-slot streak so it still escalates', async () => {
   // openai protocol, not cli: the CLI body embeds a threadId that falls back
@@ -492,7 +517,8 @@ test('a session-less call keeps the old single-slot streak so it still escalates
   }
   assert.equal((await generateWithoutSession()).code, 'TIMEOUT')
   assert.equal((await generateWithoutSession()).code, 'TIMEOUT')
-  assert.equal((await generateWithoutSession()).code, 'PROVIDER_HTTP_ERROR', 'still escalates on the 3rd, same as before the session-keyed fix')
+  assert.equal((await generateWithoutSession()).code, 'TIMEOUT')
+  assert.equal((await generateWithoutSession()).code, 'PROVIDER_HTTP_ERROR', 'still escalates on the 4th, same as before the session-keyed fix')
 })
 
 // 请求准备和跨账号重试的回归场景，全部使用本地替身，不访问真实服务。
@@ -779,6 +805,7 @@ test('响应头连续超时按同一会话的网关和预算独立计数', async
   requestTimeoutMs = 20
   assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
   requestTimeoutMs = 15
+  assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
   assert.equal((await generateFailure(adapter)).code, 'PROVIDER_HTTP_ERROR')
 })
 
@@ -832,6 +859,7 @@ test('同一网关更换凭据后独立统计响应头超时次数', async () =>
   account = 'second'
   assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
   account = 'first'
+  assert.equal((await generateFailure(adapter)).code, 'TIMEOUT')
   assert.equal((await generateFailure(adapter)).code, 'PROVIDER_HTTP_ERROR')
 })
 

@@ -363,7 +363,7 @@ export function apply(ctx: Context, config: Config): void {
   ])
   ctx.llm.registerAdapter([PROVIDER], adapter)
 
-  registerRetryHooks(ctx, PROVIDER, () => current().transportMaxRetries)
+  registerRetryHooks(ctx, PROVIDER, () => current().transportMaxRetries, () => current().transientMaxRetries)
 
   const usageReports = (todaySince?: string) => {
     const connection = options()

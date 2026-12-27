@@ -35,6 +35,10 @@ export type SettingsCommandCodeKey =
   | 'streamIdleTimeoutMsHint'
   | 'transportMaxRetries'
   | 'transportMaxRetriesHint'
+  | 'transientMaxRetries'
+  | 'transientMaxRetriesHint'
+  | 'headerTimeoutMaxRetries'
+  | 'headerTimeoutMaxRetriesHint'
   | 'offloadSeenImagesForCache'
   | 'offloadSeenImagesForCacheHint'
   | 'advancedSettings'
@@ -309,6 +313,10 @@ export const zh: Record<SettingsCommandCodeKey, string> = {
   streamIdleTimeoutMsHint: '生成流停滞多久视为断连，默认 300 秒（长思考模型可能静默数分钟）。',
   transportMaxRetries: '网络失败重试次数',
   transportMaxRetriesHint: '连接失败时自动重试的次数，默认 5 次（约 15 秒）；填 0 不重试，限流与 5xx 的重试不受影响。',
+  transientMaxRetries: '临时故障重试次数',
+  transientMaxRetriesHint: 'SERVER、空响应、限流、推理上限、超时等临时故障的重试次数，默认 3 次；填 0 不重试。',
+  headerTimeoutMaxRetries: '连续超时重试次数',
+  headerTimeoutMaxRetriesHint: '同一请求连续等不到响应头时的重试次数，默认 3 次（共 4 次尝试）；填 0 首次超时即停止。',
   offloadSeenImagesForCache: '已看过的图片不再重复发送',
   offloadSeenImagesForCacheHint: '仅 CLI 传输。模型回复过的旧图片改用文字占位，减少新增图片时的缓存回退；重看需重新读取或附加。',
   advancedSettings: '高级设置',
@@ -609,6 +617,10 @@ export const en: Record<SettingsCommandCodeKey, string> = {
   streamIdleTimeoutMsHint: 'How long a stalled stream counts as dead; default 300 s (long-thinking models can go quiet for minutes).',
   transportMaxRetries: 'Transport retries',
   transportMaxRetriesHint: 'Automatic retries after a failed connection; default 5 (~15 s in all). 0 disables them; rate limits and 5xx keep their own retries.',
+  transientMaxRetries: 'Transient retries',
+  transientMaxRetriesHint: 'Retries for SERVER, empty response, throttling, reasoning limit, and timeout failures; default 3. 0 disables them.',
+  headerTimeoutMaxRetries: 'Consecutive timeout retries',
+  headerTimeoutMaxRetriesHint: 'Retries after consecutive header timeouts on the same request; default 3 (four attempts). 0 stops after the first timeout.',
   offloadSeenImagesForCache: 'Stop replaying images already seen',
   offloadSeenImagesForCacheHint: 'CLI transport only. Images the model already answered become text placeholders, so a new image no longer rolls back the cache; to see one again, reread or reattach it.',
   advancedSettings: 'Advanced',

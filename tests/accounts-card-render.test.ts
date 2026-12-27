@@ -56,6 +56,8 @@ function makeState(overrides: Partial<SettingsPageState> = {}): SettingsPageStat
     requestTimeoutMs: stagedField(),
     streamIdleTimeoutMs: stagedField(),
     transportMaxRetries: stagedField(),
+    transientMaxRetries: stagedField(),
+    headerTimeoutMaxRetries: stagedField(),
     offloadSeenImagesForCache: stagedField(),
     filterModelsByPlan: stagedField(),
     webSearch: stagedField(),
