@@ -42,8 +42,8 @@ import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import type {} from '@deepseek-ai/dsh-settings'
 import { CommandCodeAdapter, DEFAULT_API_BASE, resolveAuthFileApiKey, windowVerdict } from './adapter.ts'
 import { assertUsableApiKey } from './api-key.ts'
-import { absorbTransientFailure, resetTransientFailures, transientBudgetMessage } from './transient-retry.ts'
-import { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './adapter.ts'
+import { MAX_RETRY_BUDGET, TRANSIENT_MAX_RETRIES, absorbTransientFailure, resetTransientFailures, transientBudgetMessage } from './transient-retry.ts'
+import { DEFAULT_HEADER_TIMEOUT_MAX_RETRIES, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './adapter.ts'
 import type { AccountRotationReason, CommandCodeConnectionOptions, CommandCodeUsageReport, SessionTitleEffort } from './adapter.ts'
 import { CommandCodeAccountPool, accountUsable, captureAccountSelection, type CommandCodeAccountSelection } from './accounts.ts'
 import type { CommandCodeAccountConfig, CommandCodeAccountSlot, CommandCodeModelAccountRule } from './accounts.ts'
@@ -220,6 +220,18 @@ export interface Config {
    */
   transportMaxRetries?: number
   /**
+   * Ordinary transient failures (SERVER, EMPTY_RESPONSE, THROTTLED,
+   * REASONING_LIMIT, TIMEOUT) one request absorbs before the failure surfaces;
+   * defaults to 3. 0 surfaces every such failure immediately.
+   */
+  transientMaxRetries?: number
+  /**
+   * Consecutive header timeouts on one unchanged payload to retry before the
+   * failure becomes terminal; defaults to 3 (four attempts). 0 stops after the
+   * first timeout.
+   */
+  headerTimeoutMaxRetries?: number
+  /**
    * Whether the model picker hides models above the account's subscription
    * tier; defaults to true. The filter fails open (unknown plan, billing
    * endpoint failure, or a positive on-demand credit balance all keep the
@@ -389,6 +401,8 @@ export const Config: z<Config> = z.object(markVolatileFields({
   streamIdleTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS),
   offloadSeenImagesForCache: z.boolean().default(false),
   transportMaxRetries: z.number().min(0).max(MAX_TRANSPORT_MAX_RETRIES),
+  transientMaxRetries: z.number().min(0).max(MAX_RETRY_BUDGET),
+  headerTimeoutMaxRetries: z.number().min(0).max(MAX_RETRY_BUDGET),
   filterModelsByPlan: z.boolean(),
   visibleModels: z.array(z.string()),
   modelVisibility: z.dict(z.boolean()),
@@ -450,6 +464,7 @@ export function resolveAdapterOptions(config: Config): ResolvedCommandCodeOption
     modelsCachePath: config.modelsCachePath ?? DEFAULT_MODELS_CACHE_PATH,
     requestTimeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
     streamIdleTimeoutMs: config.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+    headerTimeoutMaxRetries: config.headerTimeoutMaxRetries ?? DEFAULT_HEADER_TIMEOUT_MAX_RETRIES,
     offloadSeenImagesForCache: config.offloadSeenImagesForCache === true,
     filterModelsByPlan: config.filterModelsByPlan ?? true,
     visibleModels: Array.isArray(config.visibleModels)
@@ -700,6 +715,11 @@ export function apply(ctx: Context, config: Config): void {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return DEFAULT_TRANSPORT_MAX_RETRIES
     return Math.min(Math.trunc(value), MAX_TRANSPORT_MAX_RETRIES)
   }
+  const transientMaxRetries = (): number => {
+    const value = current().transientMaxRetries
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return TRANSIENT_MAX_RETRIES
+    return Math.min(Math.trunc(value), MAX_RETRY_BUDGET)
+  }
   // `async` is a type-level requirement, not a behavior change: the waterfall's
   // listener contract is `=> Promise<RequestErrorAction>`, and only an `async`
   // handler's `throw` is guaranteed to reject that promise (which is how an
@@ -717,8 +737,8 @@ export function apply(ctx: Context, config: Config): void {
     if (signal.aborted || provider !== PROVIDER) return next()
     const session: unknown = Reflect.get(agent, 'session')
     if (typeof session === 'object' && session !== null) sessionAgents.set(session, agent)
-    if (absorbTransientFailure(agent, failure.code) === 'exhausted') {
-      throw new Error(transientBudgetMessage(failure.code, failure.message))
+    if (absorbTransientFailure(agent, failure.code, transientMaxRetries()) === 'exhausted') {
+      throw new Error(transientBudgetMessage(failure.code, failure.message, transientMaxRetries()))
     }
     // 官方重试器可以直接作出决定，计数必须先于它，退避仍由它负责。
     return next()

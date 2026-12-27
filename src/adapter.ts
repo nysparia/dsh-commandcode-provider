@@ -406,11 +406,12 @@ export function headersTimeoutAdvice(
  * 500 ms → 15 min backoff, which is right for a provider that says when to
  * come back but wrong for a gateway that simply never answers: the reporter
  * saw the identical multi-megabyte body re-sent for hours (issue #67) instead
- * of a diagnosis. Three is where a 60 s budget has already spent three
- * minutes waiting, so the cost of being wrong is bounded and the user gets an
- * answer either way.
+ * of a diagnosis. Three retries (four attempts) is where a 60 s budget has
+ * already spent four minutes waiting, so the cost of being wrong is bounded
+ * and the user gets an answer either way. Configurable via
+ * `headerTimeoutMaxRetries`; this is the default.
  */
-const MAX_CONSECUTIVE_HEADER_TIMEOUTS = 3
+export const DEFAULT_HEADER_TIMEOUT_MAX_RETRIES = 3
 
 /** Streak key for a session-less call, so those keep the old single-slot semantics instead of never escalating. */
 const GLOBAL_HEADER_TIMEOUT_KEY = '\u0000global'
@@ -1578,6 +1579,12 @@ export interface CommandCodeConnectionOptions {
   requestTimeoutMs: number
   /** Milliseconds a stream may stall before it is treated as a dead connection (default 300s). */
   streamIdleTimeoutMs: number
+  /**
+   * Consecutive header timeouts on one unchanged payload to retry before the
+   * failure becomes terminal (default 3, i.e. four attempts). Absent means the
+   * default, so existing programmatic callers keep their behavior.
+   */
+  headerTimeoutMaxRetries?: number
   /**
    * Opt-in CLI cache mitigation: after this same model has answered with an
    * image in its history, ask dsh's durable image-offload surface to replace
@@ -2764,6 +2771,7 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
     timeoutMs: number,
     sessionId: string | undefined,
     sent?: string,
+    maxRetries: number = DEFAULT_HEADER_TIMEOUT_MAX_RETRIES,
   ): unknown {
     const timedOut = error instanceof LlmError && error.code === 'TIMEOUT'
     if (!timedOut) return error
@@ -2797,9 +2805,19 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
       this.headerTimeoutStreaks.delete(key)
     }
     this.headerTimeoutStreaks.set(key, { fingerprint, count })
-    if (count < MAX_CONSECUTIVE_HEADER_TIMEOUTS) return error
+    // `count` is attempts, `maxRetries` is retries after the first attempt:
+    // escalate once the attempts exceed the retry budget.
+    if (count <= maxRetries) return error
     // Reset so a later attempt starts a fresh streak instead of failing at once.
     this.headerTimeoutStreaks.delete(key)
+    const advice = headersTimeoutAdvice(protocol, timeoutMs)
+    if (advice.cause === 'upstream-first-token') {
+      return bilingual(
+        'PROVIDER_HTTP_ERROR',
+        `Command Code API stopped retrying: the upstream model did not emit its first token within ${timeoutMs}ms on ${count} consecutive attempts at the same request. This is a slow upstream, not a network blip — raise "Request timeout" in the plugin's advanced settings, or compact the session / start a new one.`,
+        `Command Code API 已停止重试：同一请求连续 ${count} 次在 ${timeoutMs} 毫秒内都没有等到上游模型吐出第一个 token。这是上游慢，不是网络抖动——可在插件「高级」设置里调大「请求超时」，或压缩上下文 / 新开会话。`,
+      )
+    }
     return bilingual(
       'PROVIDER_HTTP_ERROR',
       `Command Code API stopped retrying: the gateway returned no response headers on ${count} consecutive attempts at the same request, each after the full ${timeoutMs}ms budget, so this is not a network blip — it is provider queueing, a Go-plan capacity limit, or a network/proxy path problem. Resending the identical payload again is unlikely to help; wait for the provider to recover, or switch model or account.`,
@@ -4095,6 +4113,7 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
         this.gradeHeaderTimeout(
           error, protocol, body, connection.requestTimeoutMs, options.sessionId,
           serializedBodies.get(body),
+          connection.headerTimeoutMaxRetries ?? DEFAULT_HEADER_TIMEOUT_MAX_RETRIES,
         ),
         responseMetadata,
       )

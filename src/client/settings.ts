@@ -176,6 +176,18 @@ export interface SettingsPageState {
    * timeout fields above rather than as a toggle with an implicit default.
    */
   transportMaxRetries: StagedField
+  /**
+   * transientMaxRetries draft: how many ordinary transient failures
+   * (SERVER/EMPTY_RESPONSE/THROTTLED/REASONING_LIMIT/TIMEOUT) one request
+   * absorbs before the failure surfaces. Unset means the Host default (3).
+   */
+  transientMaxRetries: StagedField
+  /**
+   * headerTimeoutMaxRetries draft: how many consecutive header timeouts on one
+   * unchanged payload are retried before the failure becomes terminal. Unset
+   * means the Host default (3, i.e. four attempts).
+   */
+  headerTimeoutMaxRetries: StagedField
   /** Opt-in durable offload of images after this model has answered. */
   offloadSeenImagesForCache: StagedField
   /** filterModelsByPlan draft; `''` = "inherit the default" (on). */
@@ -443,6 +455,8 @@ const SECTION_FIELDS: FieldSpec[] = [
   // module — `tests/transport-retry.test.ts` pins the schema's bound against
   // the constant so this mirrored literal cannot drift unnoticed.
   numberField('transportMaxRetries', { min: 0, max: 50 }),
+  numberField('transientMaxRetries', { min: 0, max: 50 }),
+  numberField('headerTimeoutMaxRetries', { min: 0, max: 50 }),
   // 自定义上下文长度（issue #86）：直接复用 Host schema 的同一对边界常量
   // （context-window.ts 是纯模块，客户端可打包导入），不像 transportMaxRetries
   // 那样需要镜像字面量加测试钉住。输入侧额外接受 256K/1M 简写，落盘仍是数字。
@@ -567,6 +581,8 @@ export class CommandCodeSettingsController {
       requestTimeoutMs: this.field('requestTimeoutMs'),
       streamIdleTimeoutMs: this.field('streamIdleTimeoutMs'),
       transportMaxRetries: this.field('transportMaxRetries'),
+      transientMaxRetries: this.field('transientMaxRetries'),
+      headerTimeoutMaxRetries: this.field('headerTimeoutMaxRetries'),
       offloadSeenImagesForCache: this.field('offloadSeenImagesForCache'),
       filterModelsByPlan: this.field('filterModelsByPlan'),
       webSearch: this.field('webSearch'),

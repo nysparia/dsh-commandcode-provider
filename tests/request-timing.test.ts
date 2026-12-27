@@ -50,6 +50,13 @@ test('普通临时故障共享三次预算，窗口限流和传输错误不消�
   assert.equal(absorbTransientFailure(agent, 'TIMEOUT'), 'retry')
 })
 
+test('临时故障预算可配置', () => {
+  const agent = {}
+  assert.equal(absorbTransientFailure(agent, 'SERVER', 1), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'SERVER', 1), 'exhausted')
+  assert.equal(absorbTransientFailure({}, 'SERVER', 0), 'exhausted')
+})
+
 test('真实插件注册的预算处理器尊重提供商、取消以及每个步骤的重置', async () => {
   const { apply } = await import('../src/index.ts')
   const listeners = new Map<string, (...args: any[]) => any>()
