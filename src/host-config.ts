@@ -2,7 +2,7 @@ import { normalizeApiBase } from './api-routes.ts'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import type { SessionTitleEffort, CommandCodeConnectionOptions } from './request-options.ts'
-import { DEFAULT_API_BASE, DEFAULT_HEADER_TIMEOUT_MAX_RETRIES, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './connection-defaults.ts'
+import { DEFAULT_API_BASE, DEFAULT_HEADER_TIMEOUT_MAX_RETRIES, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS, DEFAULT_UPLOAD_TIMEOUT_MS } from './connection-defaults.ts'
 import type { CommandCodeAccountConfig, CommandCodeModelAccountRule, CommandCodeAccountSelection } from './accounts.ts'
 import type { EnrollmentRecord } from './enrollment-wire.ts'
 import z from '@deepseek-ai/schemastery'
@@ -39,8 +39,10 @@ export interface Config {
   workingDir?: string
   /** Model catalog cache path; defaults to `~/.commandcode/models-cache.json`. */
   modelsCachePath?: string
-  /** Milliseconds to wait for the generate response's first byte; defaults to 300s. */
+  /** Milliseconds to wait for the generate response's first byte after upload; defaults to 300s. */
   requestTimeoutMs?: number
+  /** Milliseconds the request body may take to be handed to the HTTP client; defaults to 300s. */
+  uploadTimeoutMs?: number
   /** Milliseconds a stream may stall before being treated as a dead connection; defaults to 300s. */
   streamIdleTimeoutMs?: number
   /**
@@ -257,6 +259,7 @@ export const Config: z<Config> = z.object(markVolatileFields({
   workingDir: z.string(),
   modelsCachePath: z.string(),
   requestTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS),
+  uploadTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS),
   streamIdleTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS),
   offloadSeenImagesForCache: z.boolean().default(false),
   transportMaxRetries: z.number().min(0).max(MAX_TRANSPORT_MAX_RETRIES),
@@ -331,6 +334,7 @@ export function resolveAdapterOptions(config: Config): ResolvedCommandCodeOption
     workingDir: config.workingDir ?? process.cwd(),
     modelsCachePath: config.modelsCachePath ?? DEFAULT_MODELS_CACHE_PATH,
     requestTimeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+    uploadTimeoutMs: config.uploadTimeoutMs ?? config.requestTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS,
     streamIdleTimeoutMs: config.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS,
     headerTimeoutMaxRetries: config.headerTimeoutMaxRetries ?? DEFAULT_HEADER_TIMEOUT_MAX_RETRIES,
     offloadSeenImagesForCache: config.offloadSeenImagesForCache === true,

@@ -16,13 +16,19 @@ export interface CommandCodeConnectionOptions {
   /** Model catalog cache path. */
   modelsCachePath: string
   /**
-   * Milliseconds to wait for generate response headers / first byte (default
-   * 300s, the official CLI's own budget — see
-   * {@link DEFAULT_REQUEST_TIMEOUT_MS}).
+   * Milliseconds to wait for generate response headers / first byte after the
+   * request body has been handed off (default 300s, the official CLI's own
+   * budget — see {@link DEFAULT_REQUEST_TIMEOUT_MS}).
    * Must not bound the subsequent body stream — long generations are gated by
    * {@link streamIdleTimeoutMs} and the caller AbortSignal instead.
    */
   requestTimeoutMs: number
+  /**
+   * Milliseconds the request body may take to be handed to the HTTP client
+   * (DNS/TCP/TLS/upload) before the attempt is treated as a network-path
+   * failure (default 300s). Absent means the default.
+   */
+  uploadTimeoutMs?: number
   /** Milliseconds a stream may stall before it is treated as a dead connection (default 300s). */
   streamIdleTimeoutMs: number
   /**

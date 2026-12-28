@@ -40,7 +40,7 @@ import { createHash } from 'node:crypto'
 import { waitForResult } from './abortable.ts'
 import { AccountHttp } from './account-http.ts'
 import { COMMAND_CODE_CLI_VERSION, MODELS_TIMEOUT_MS } from './connection-defaults.ts'
-export { COMMAND_CODE_CLI_VERSION, DEFAULT_API_BASE, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS } from './connection-defaults.ts'
+export { COMMAND_CODE_CLI_VERSION, DEFAULT_API_BASE, DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STREAM_IDLE_TIMEOUT_MS, DEFAULT_UPLOAD_TIMEOUT_MS } from './connection-defaults.ts'
 import { IDENTITY_ENCODING_HEADER } from './response-encoding.ts'
 import { modelIsVisible } from './model-visibility.ts'
 import { disambiguatedModelNames, effectiveModelName } from './model-names.ts'
@@ -464,8 +464,10 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
   /**
    * The official executor owns backoff and provider reset waits. Its high
    * route-wide cap lets a confirmed `RATE_LIMIT` window recover in-session;
-   * our request-error listeners limit `SERVER`/`TIMEOUT`/`EMPTY_RESPONSE`/
-   * `REASONING_LIMIT`/`THROTTLED` to three retries and `TRANSPORT` to its separate budget.
+   * our request-error listeners limit each transient code (`SERVER`/`TIMEOUT`/
+   * `EMPTY_RESPONSE`/`REASONING_LIMIT`/`THROTTLED`/`STREAM_IDLE_TIMEOUT`/
+   * `HTTP_408`) to its own three-retry budget, and `TRANSPORT`/`UPLOAD_TIMEOUT`
+   * to the separate transport budget.
    * Waits double from 500 ms and cap at 15 minutes (±10% jitter). Permanent failures
    * (an invalid key's `INVALID_CREDENTIAL`, `UNSUPPORTED_CONTENT`, plan
    * rejections) are absent from the whitelist and surface immediately instead
@@ -482,7 +484,10 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
       {
         mode: 'normal',
         maxRetries: 1000,
-        retryableCodes: ['EMPTY_RESPONSE', 'REASONING_LIMIT', 'RATE_LIMIT', THROTTLED_CODE, 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+        retryableCodes: [
+          'EMPTY_RESPONSE', 'REASONING_LIMIT', 'RATE_LIMIT', THROTTLED_CODE, 'SERVER', 'TIMEOUT', 'TRANSPORT',
+          'UPLOAD_TIMEOUT', 'STREAM_IDLE_TIMEOUT', 'HTTP_408',
+        ],
         backoff: { initialDelayMs: 500, maxDelayMs: RETRY_MAX_DELAY_MS, jitterRatio: 0.1 },
       },
       'llm-commandcode: retryPolicy',

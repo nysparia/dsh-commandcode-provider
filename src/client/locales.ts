@@ -31,6 +31,8 @@ export type SettingsCommandCodeKey =
   | 'apiBase'
   | 'requestTimeoutMs'
   | 'requestTimeoutMsHint'
+  | 'uploadTimeoutMs'
+  | 'uploadTimeoutMsHint'
   | 'streamIdleTimeoutMs'
   | 'streamIdleTimeoutMsHint'
   | 'transportMaxRetries'
@@ -308,7 +310,9 @@ export const zh: Record<SettingsCommandCodeKey, string> = {
   apiKeyLocked: '密钥由只读来源提供',
   apiBase: 'API 地址',
   requestTimeoutMs: '请求超时',
-  requestTimeoutMsHint: '等待首个字节的超时，默认 300 秒；Provider API 要等上游模型吐出第一个 token 才返回，上游慢时可调高。',
+  requestTimeoutMsHint: '请求体发送后等待首个字节的超时，默认 300 秒；Provider API 要等上游模型吐出第一个 token 才返回，上游慢时可调高。',
+  uploadTimeoutMs: '上传超时',
+  uploadTimeoutMsHint: '请求体上传（含 DNS/TCP/TLS）的超时，默认跟随「请求超时」；上行慢或请求体大时可调高。',
   streamIdleTimeoutMs: '流空闲超时',
   streamIdleTimeoutMsHint: '生成流停滞多久视为断连，默认 300 秒（长思考模型可能静默数分钟）。',
   transportMaxRetries: '网络失败重试次数',
@@ -612,7 +616,9 @@ export const en: Record<SettingsCommandCodeKey, string> = {
   apiKeyLocked: 'Key provided by a read-only source',
   apiBase: 'API base URL',
   requestTimeoutMs: 'Request timeout',
-  requestTimeoutMsHint: 'Wait for the first response byte; default 300 s. The Provider API route answers only after the upstream’s first token, so raise it for a slow upstream.',
+  requestTimeoutMsHint: 'Wait for the first response byte after the request body is sent; default 300 s. The Provider API route answers only after the upstream’s first token, so raise it for a slow upstream.',
+  uploadTimeoutMs: 'Upload timeout',
+  uploadTimeoutMsHint: 'How long the request body may take to upload (DNS/TCP/TLS included); defaults to the request timeout. Raise it for a slow uplink or a large body.',
   streamIdleTimeoutMs: 'Stream idle timeout',
   streamIdleTimeoutMsHint: 'How long a stalled stream counts as dead; default 300 s (long-thinking models can go quiet for minutes).',
   transportMaxRetries: 'Transport retries',

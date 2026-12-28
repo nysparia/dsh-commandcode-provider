@@ -102,6 +102,7 @@ export interface SettingsPageState {
   apiKey: StagedField
   apiBase: StagedField
   requestTimeoutMs: StagedField
+  uploadTimeoutMs: StagedField
   streamIdleTimeoutMs: StagedField
   /**
    * transportMaxRetries draft: how many transport failures one request absorbs
@@ -387,6 +388,7 @@ function secondsField(field: string, bounds: { min: number; max: number }): Fiel
 const SECTION_FIELDS: FieldSpec[] = [
   textField('apiBase'),
   secondsField('requestTimeoutMs', { min: MIN_TIMEOUT_SECONDS, max: MAX_TIMEOUT_SECONDS }),
+  secondsField('uploadTimeoutMs', { min: MIN_TIMEOUT_SECONDS, max: MAX_TIMEOUT_SECONDS }),
   secondsField('streamIdleTimeoutMs', { min: MIN_TIMEOUT_SECONDS, max: MAX_TIMEOUT_SECONDS }),
   // A COUNT of retries, not a millisecond wait: it shares the Host schema's
   // 0..50 bounds (`MAX_TRANSPORT_MAX_RETRIES` in src/transport-retry.ts, applied
@@ -530,6 +532,7 @@ export class CommandCodeSettingsController {
       },
       apiBase: this.field('apiBase'),
       requestTimeoutMs: this.field('requestTimeoutMs'),
+      uploadTimeoutMs: this.field('uploadTimeoutMs'),
       streamIdleTimeoutMs: this.field('streamIdleTimeoutMs'),
       transportMaxRetries: this.field('transportMaxRetries'),
       transientMaxRetries: this.field('transientMaxRetries'),

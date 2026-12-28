@@ -291,7 +291,7 @@ for (const failure of ['error', 'timeout', 'cancel'] as const) {
         seen.push(chunk)
         if (failure === 'cancel' && chunk.type === 'block-end') control.abort(reason)
       }
-    }, (error: unknown) => failure === 'cancel' ? error === reason : (error as LlmError).code === (failure === 'error' ? 'TRANSPORT' : 'TIMEOUT'))
+    }, (error: unknown) => failure === 'cancel' ? error === reason : (error as LlmError).code === (failure === 'error' ? 'TRANSPORT' : 'STREAM_IDLE_TIMEOUT'))
     assert.equal(seen.some(chunk => chunk.type === 'finish'), false)
     assert.equal(seen.filter(chunk => chunk.type === 'usage').length, 1)
     assert.equal(body.locked, false)

@@ -130,6 +130,13 @@ export const MODELS_TIMEOUT_MS = 10_000
  * attempts, then a diagnosis instead of another re-send).
  */
 export const DEFAULT_REQUEST_TIMEOUT_MS = 300_000
+/**
+ * Upload/connect timeout: how long the request body may take to be handed to
+ * the HTTP client before the attempt is treated as a network-path failure.
+ * Separate from {@link DEFAULT_REQUEST_TIMEOUT_MS}, which now starts only after
+ * the body has been handed off.
+ */
+export const DEFAULT_UPLOAD_TIMEOUT_MS = 300_000
 /** Stream idle timeout: a generation that stalls this long is a dead connection. */
 export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 300_000
 /**

@@ -15,6 +15,7 @@ import {
   DEFAULT_TRANSPORT_MAX_RETRIES,
   MAX_TRANSPORT_MAX_RETRIES,
   TRANSPORT_FAILURE_CODE,
+  UPLOAD_TIMEOUT_CODE,
   absorbTransportFailure,
   resetTransportFailures,
   transportBudgetMessage,
@@ -53,6 +54,15 @@ test('a non-transport code is never consumed by the budget', () => {
   for (const code of ['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'EMPTY_RESPONSE', 'CONTEXT_WINDOW_EXCEEDED', 'INVALID_CREDENTIAL']) {
     assert.equal(absorbTransportFailure(agent, code, 0), 'ignored', `${code} must be ignored`)
   }
+})
+
+test('upload timeouts share the transport budget', () => {
+  const agent: FakeAgent = { id: 'main' }
+  assert.equal(absorbTransportFailure(agent, UPLOAD_TIMEOUT_CODE, 2), 'retry')
+  assert.equal(absorbTransportFailure(agent, UPLOAD_TIMEOUT_CODE, 2), 'retry')
+  assert.equal(absorbTransportFailure(agent, UPLOAD_TIMEOUT_CODE, 2), 'exhausted')
+  // 与 TRANSPORT 共用同一计数：换一种网络错误不会重置额度。
+  assert.equal(absorbTransportFailure(agent, TRANSPORT_FAILURE_CODE, 2), 'exhausted')
 })
 
 test('transport failures are absorbed while the budget has room, then exhausted', () => {

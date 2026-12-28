@@ -54,6 +54,7 @@ function makeState(overrides: Partial<SettingsPageState> = {}): SettingsPageStat
     apiKey: stagedField(),
     apiBase: stagedField(),
     requestTimeoutMs: stagedField(),
+    uploadTimeoutMs: stagedField(),
     streamIdleTimeoutMs: stagedField(),
     transportMaxRetries: stagedField(),
     transientMaxRetries: stagedField(),

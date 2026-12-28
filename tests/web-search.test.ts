@@ -66,7 +66,9 @@ function makeFetch(impl: (init: RequestInit & { url: string }) => Response): Stu
     const url = String(_input)
     stub.lastUrl = url
     stub.lastInit = init
-    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : undefined
+    const body = init?.body !== undefined && init.body !== null
+      ? (JSON.parse(String(init.body)) as Record<string, unknown>)
+      : undefined
     stub.lastBody = body
     const auth = String((init?.headers as Record<string, string> | undefined)?.Authorization ?? '')
     stub.keys.push(auth.replace(/^Bearer /, ''))

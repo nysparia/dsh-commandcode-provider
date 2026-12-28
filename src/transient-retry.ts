@@ -3,8 +3,16 @@ export const TRANSIENT_MAX_RETRIES = 3
 /** 重试次数配置的上界（与 transportMaxRetries 共用同一合理性边界）。 */
 export const MAX_RETRY_BUDGET = 50
 export const THROTTLED_CODE = 'THROTTLED'
-const boundedCodes = new Set(['EMPTY_RESPONSE', 'REASONING_LIMIT', 'SERVER', 'TIMEOUT', THROTTLED_CODE])
-const counts = new WeakMap<object, number>()
+/** 流式响应中途长时间无事件：与“等响应头超时”分开计数。 */
+export const STREAM_IDLE_TIMEOUT_CODE = 'STREAM_IDLE_TIMEOUT'
+/** 服务端返回 HTTP 408：与客户端等响应头超时分开计数。 */
+export const HTTP_408_CODE = 'HTTP_408'
+const boundedCodes = new Set([
+  'EMPTY_RESPONSE', 'REASONING_LIMIT', 'SERVER', 'TIMEOUT', THROTTLED_CODE,
+  STREAM_IDLE_TIMEOUT_CODE, HTTP_408_CODE,
+])
+/** 每个智能体、每种错误码各自计数：不同故障不再互相消耗重试额度。 */
+const counts = new WeakMap<object, Map<string, number>>()
 
 export function absorbTransientFailure(
   agent: object,
@@ -12,9 +20,14 @@ export function absorbTransientFailure(
   maxRetries: number = TRANSIENT_MAX_RETRIES,
 ): 'ignored' | 'retry' | 'exhausted' {
   if (!boundedCodes.has(code)) return 'ignored'
-  const used = counts.get(agent) ?? 0
+  let byCode = counts.get(agent)
+  if (byCode === undefined) {
+    byCode = new Map()
+    counts.set(agent, byCode)
+  }
+  const used = byCode.get(code) ?? 0
   if (used >= maxRetries) return 'exhausted'
-  counts.set(agent, used + 1)
+  byCode.set(code, used + 1)
   return 'retry'
 }
 

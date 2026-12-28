@@ -28,6 +28,9 @@
 
 /** Failure code this budget covers. */
 export const TRANSPORT_FAILURE_CODE = 'TRANSPORT'
+/** 请求体上传超时：属于网络链路问题，与连接失败共用同一套重试预算。 */
+export const UPLOAD_TIMEOUT_CODE = 'UPLOAD_TIMEOUT'
+const TRANSPORT_BUDGET_CODES = new Set([TRANSPORT_FAILURE_CODE, UPLOAD_TIMEOUT_CODE])
 
 /** Transport failures to absorb before the failure surfaces (default 5: ~15 s of blip cover on the route cadence). */
 export const DEFAULT_TRANSPORT_MAX_RETRIES = 5
@@ -56,7 +59,7 @@ export function absorbTransportFailure(
   failureCode: string,
   maxRetries: number,
 ): TransportRetryDecision {
-  if (failureCode !== TRANSPORT_FAILURE_CODE) return 'ignored'
+  if (!TRANSPORT_BUDGET_CODES.has(failureCode)) return 'ignored'
   const used = counts.get(agent) ?? 0
   if (used >= maxRetries) return 'exhausted'
   counts.set(agent, used + 1)
@@ -93,8 +96,8 @@ export function transportResetAction(type: string): 'reset' | 'forget' | 'none' 
  */
 export function transportBudgetMessage(failureMessage: string, maxRetries: number): string {
   return `${failureMessage}`
-    + '；Command Code API 连接在连续重试后仍失败——已停止重试以免整轮卡死。'
-    + `插件已自动重试 ${maxRetries} 次。通常说明当前网络到 api.commandcode.ai 的连接不通，`
+    + '；Command Code API 请求在连续重试后仍失败——已停止重试以免整轮卡死。'
+    + `插件已自动重试 ${maxRetries} 次。通常说明当前网络到 api.commandcode.ai 的连接或上传链路有问题，`
     + '常见原因是代理未生效：DSH 只读取环境变量 HTTPS_PROXY/HTTP_PROXY（系统代理/PAC 不会被读取），'
     + '请确认启动 DSH 的终端里已导出代理，或先关闭代理直连后重试。网络恢复后直接重发即可'
     + ` — Command Code API transport still failed after ${maxRetries} automatic retries, which were`

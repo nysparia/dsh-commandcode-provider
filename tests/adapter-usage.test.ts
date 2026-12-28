@@ -145,7 +145,10 @@ test('providerRetryPolicy() pins the near-unbounded transient-only retry policy'
   const policy = adapter.providerRetryPolicy('commandcode')
   assert.equal(policy.mode, 'normal')
   assert.equal(policy.maxRetries, 1000)
-  assert.deepEqual([...policy.retryableCodes], ['EMPTY_RESPONSE', 'REASONING_LIMIT', 'RATE_LIMIT', 'THROTTLED', 'SERVER', 'TIMEOUT', 'TRANSPORT'])
+  assert.deepEqual([...policy.retryableCodes], [
+    'EMPTY_RESPONSE', 'REASONING_LIMIT', 'RATE_LIMIT', 'THROTTLED', 'SERVER', 'TIMEOUT', 'TRANSPORT',
+    'UPLOAD_TIMEOUT', 'STREAM_IDLE_TIMEOUT', 'HTTP_408',
+  ])
   assert.ok(!(policy.retryableCodes as readonly string[]).includes('OUTPUT_TOKEN_LIMIT'))
   // IMAGE_OFFLOAD_REQUIRED is deliberately outside the whitelist (issue #43):
   // the harness mutates the session surface and retries, so a byte-identical

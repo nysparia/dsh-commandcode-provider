@@ -36,18 +36,25 @@ test('耗时接收器失败不改变请求结果', async () => {
   await assert.doesNotReject(timing.close('error', 'SERVER'))
 })
 
-test('普通临时故障共享三次预算，窗口限流和传输错误不消耗它', () => {
+test('普通临时故障按错误码各自计数，窗口限流和传输错误不消耗它', () => {
   const agent = {}
   assert.equal(absorbTransientFailure(agent, 'SERVER'), 'retry')
   assert.equal(absorbTransientFailure(agent, 'RATE_LIMIT'), 'ignored')
   assert.equal(absorbTransientFailure(agent, 'TRANSPORT'), 'ignored')
   assert.equal(absorbTransientFailure(agent, 'EMPTY_RESPONSE'), 'retry')
   assert.equal(absorbTransientFailure(agent, 'THROTTLED'), 'retry')
-  assert.equal(absorbTransientFailure(agent, 'REASONING_LIMIT'), 'exhausted')
-  assert.equal(absorbTransientFailure(agent, 'TIMEOUT'), 'exhausted')
+  assert.equal(absorbTransientFailure(agent, 'REASONING_LIMIT'), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'TIMEOUT'), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'STREAM_IDLE_TIMEOUT'), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'HTTP_408'), 'retry')
+  // 同一种错误码用满三次才耗尽，不影响其他错误码
+  assert.equal(absorbTransientFailure(agent, 'SERVER'), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'SERVER'), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'SERVER'), 'exhausted')
+  assert.equal(absorbTransientFailure(agent, 'TIMEOUT'), 'retry')
   assert.equal(absorbTransientFailure({}, 'TIMEOUT'), 'retry')
   resetTransientFailures(agent)
-  assert.equal(absorbTransientFailure(agent, 'TIMEOUT'), 'retry')
+  assert.equal(absorbTransientFailure(agent, 'SERVER'), 'retry')
 })
 
 test('真实插件注册的预算处理器尊重提供商、取消以及每个步骤的重置', async () => {

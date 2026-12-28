@@ -600,7 +600,7 @@ test('stream() keeps PROVIDER_HTTP_ERROR for a permanent 4xx and includes provid
   )
 })
 
-test('stream() classifies a pre-stream 5xx as retryable SERVER and a 408 as TIMEOUT', async () => {
+test('stream() classifies a pre-stream 5xx as retryable SERVER and a 408 as HTTP_408', async () => {
   // The gateway reports a temporarily unavailable upstream before the stream starts —
   // 520 (Cloudflare's origin-error class) carrying only `error.type: "server_error"`,
   // no `error.code`. dsh-llm-retry matches `failure.code` against the policy
@@ -610,7 +610,7 @@ test('stream() classifies a pre-stream 5xx as retryable SERVER and a 408 as TIME
   const body = JSON.stringify({
     error: { message: 'Upstream model provider is temporarily unavailable. Please try again in a moment.', type: 'server_error' },
   })
-  for (const [status, code] of [[500, 'SERVER'], [502, 'SERVER'], [520, 'SERVER'], [408, 'TIMEOUT']] as const) {
+  for (const [status, code] of [[500, 'SERVER'], [502, 'SERVER'], [520, 'SERVER'], [408, 'HTTP_408']] as const) {
     const adapter = makeAdapter({ fetchImpl: fetchReturning(status, body) })
     const policy = adapter.providerRetryPolicy('commandcode')
     // The code only means "retried" if the policy whitelists it: assert the
@@ -991,7 +991,7 @@ test('stream() does not abort a healthy body when elapsed time exceeds requestTi
   assert.ok(chunks.some((c) => c.type === 'finish'))
 })
 
-test('stream() fails with TIMEOUT when the stream stalls past streamIdleTimeoutMs', async () => {
+test('stream() fails with STREAM_IDLE_TIMEOUT when the stream stalls past streamIdleTimeoutMs', async () => {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       // One text delta, then silence: the idle watchdog must cancel the
@@ -1013,7 +1013,7 @@ test('stream() fails with TIMEOUT when the stream stalls past streamIdleTimeoutM
     collect(adapter.stream({ provider: 'commandcode', model: 'm', messages: [userMessage('hi')] })),
     (err: unknown) => {
       const e = err as { code?: string; message?: string }
-      return e.code === 'TIMEOUT' && /idle for 20ms/.test(e.message ?? '')
+      return e.code === 'STREAM_IDLE_TIMEOUT' && /idle for 20ms/.test(e.message ?? '')
         && /被判定为死连接/.test(e.message ?? '')
     },
   )
@@ -1076,7 +1076,7 @@ function withinBound<T>(work: Promise<T>, timeoutMs = 1000): Promise<T | '超时
   ]).finally(() => { if (timer) clearTimeout(timer) })
 }
 
-test('读取永不结算时，流空闲期限仍然有界失败为 TIMEOUT', async () => {
+test('读取永不结算时，流空闲期限仍然有界失败为 STREAM_IDLE_TIMEOUT', async () => {
   const stalled = stalledReaderBody()
   const summaries: RequestTimingSummary[] = []
   const adapter = makeAdapter({
@@ -1090,12 +1090,12 @@ test('读取永不结算时，流空闲期限仍然有界失败为 TIMEOUT', asy
   assert.notEqual(outcome, '超时', '空闲期限不能依赖底层读取结算')
   assert.notEqual(outcome, '成功')
   const error = outcome as { code?: string; message?: string }
-  assert.equal(error.code, 'TIMEOUT')
+  assert.equal(error.code, 'STREAM_IDLE_TIMEOUT')
   assert.match(error.message ?? '', /idle for 20ms/)
   assert.ok(stalled.counts.cancel >= 1, '仍需尽力取消底层读取')
   assert.equal(stalled.counts.releaseLock, 1, '卡住的读取也必须释放读取锁')
   assert.equal(summaries[0]?.outcome, 'error')
-  assert.equal(summaries[0]?.errorCode, 'TIMEOUT')
+  assert.equal(summaries[0]?.errorCode, 'STREAM_IDLE_TIMEOUT')
   // 被放弃的读取迟到结算或迟到拒绝都不能制造第二次终止，也不能变成未处理拒绝
   // （真实读取器在释放锁时会以 “Invalid state: Releasing reader” 拒绝挂起的读取）。
   stalled.settleRead({ done: true, value: undefined })

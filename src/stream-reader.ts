@@ -1,5 +1,6 @@
 import { errorChain } from '@deepseek-ai/dsh-llm'
 import { bilingual } from './provider-errors.ts'
+import { STREAM_IDLE_TIMEOUT_CODE } from './transient-retry.ts'
 import { boundTraceText, type StreamTrace } from './stream-trace.ts'
 import type { RequestTiming } from './request-timing.ts'
 
@@ -67,7 +68,7 @@ export function createStreamReader(
   }
   /** 空闲期限结束读循环时的唯一错误文本；读取结算与读取卡住两条路径共用。 */
   const idleTimeoutError = () => bilingual(
-    'TIMEOUT',
+    STREAM_IDLE_TIMEOUT_CODE,
     `Command Code API stream from ${apiBase} was idle for ${streamIdleTimeoutMs}ms`
     + ' (no events) and was treated as a dead connection',
     `Command Code API 流式响应已 ${streamIdleTimeoutMs} 毫秒无任何事件，被判定为死连接——长思考模型可在设置中调大流空闲超时`,

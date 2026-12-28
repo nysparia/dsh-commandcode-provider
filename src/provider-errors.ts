@@ -2,7 +2,7 @@
 import { CONTEXT_WINDOW_EXCEEDED_CODE, isContextWindowExceededError, type LlmError, type LlmErrorOptions } from '@deepseek-ai/dsh-llm'
 import { providerError } from './llm-error.ts'
 import { RETRY_MAX_DELAY_MS } from './accounts.ts'
-import { THROTTLED_CODE } from './transient-retry.ts'
+import { HTTP_408_CODE, THROTTLED_CODE } from './transient-retry.ts'
 import { booleanValue, isRecord, numberValue, stringValue } from './wire-guards.ts'
 import type { ZdrMode } from './zdr.ts'
 
@@ -652,7 +652,7 @@ export function generateHttpError(
  */
 function httpErrorCode(status: number): string {
   if (status === 429) return THROTTLED_CODE
-  if (status === 408) return 'TIMEOUT'
+  if (status === 408) return HTTP_408_CODE
   if (status >= 500) return 'SERVER'
   return 'PROVIDER_HTTP_ERROR'
 }

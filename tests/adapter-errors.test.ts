@@ -226,11 +226,27 @@ test('usage received before a transport error is retained without a success fini
  * never settles, and the test runner kills the file as a hung parent.
  */
 function neverSettlingFetch(): typeof fetch {
-  return ((_url: unknown, init?: { signal?: AbortSignal }) => new Promise<Response>((_resolve, reject) => {
-    init?.signal?.addEventListener('abort', () => {
-      reject(new DOMException('This operation was aborted', 'AbortError'))
-    }, { once: true })
-  })) as unknown as typeof fetch
+  return ((_url: unknown, init?: { signal?: AbortSignal; body?: unknown }) => {
+    // Consume the request body so the upload phase completes and the header
+    // timer starts; then never answer.
+    const body = init?.body
+    if (body instanceof ReadableStream) {
+      void (async () => {
+        const reader = body.getReader()
+        try {
+          for (;;) {
+            const { done } = await reader.read()
+            if (done) break
+          }
+        } catch { /* aborted */ }
+      })()
+    }
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(new DOMException('This operation was aborted', 'AbortError'))
+      }, { once: true })
+    })
+  }) as unknown as typeof fetch
 }
 
 /** Run one generate and return the failure it threw, as a coded error. */
@@ -277,7 +293,8 @@ test('a CLI-route header timeout blames the gateway, and says a bigger budget wi
   assert.equal(failure.code, 'TIMEOUT')
   assert.match(failure.message, /网关完全没有返回响应头/, 'names the gateway as silent')
   assert.match(failure.message, /调大超时不会有帮助/, 'rules out the timeout knob')
-  assert.match(failure.message, /体积不是原因/, 'rules out size on this route')
+  assert.match(failure.message, /请求体发送后/, 'says the upload phase already finished')
+  assert.match(failure.message, /请求体约/, 'reports the body size')
 })
 
 test('a large Provider-API prompt is diagnosed as a slow upstream, with a concrete value', async () => {
@@ -299,8 +316,50 @@ test('a large Provider-API prompt is diagnosed as a slow upstream, with a concre
   })
   assert.equal(failure.code, 'TIMEOUT')
   assert.match(failure.message, /上游模型吐出第一个 token/, 'names the mechanism')
-  assert.match(failure.message, /体积不是原因/, 'explicitly rules out size')
+  assert.match(failure.message, /已发送完毕/, 'says the upload phase already finished')
   assert.match(failure.message, /调到 300000 毫秒/, 'suggests the doubled-and-floored budget')
+})
+
+test('upload timeout is classified as UPLOAD_TIMEOUT, not a gateway header timeout', async () => {
+  const adapter = makeAdapter({
+    options: () => ({
+      apiBase: 'https://api.commandcode.ai', workingDir: '/tmp/project',
+      modelsCachePath: '',
+      requestTimeoutMs: 1_000, uploadTimeoutMs: 20,
+      streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+      protocol: 'cli' as const,
+    }),
+    // Never read the body: a >64 KiB body cannot finish its upload phase.
+    fetchImpl: ((_url: unknown, init?: { signal?: AbortSignal }) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(new DOMException('This operation was aborted', 'AbortError'))
+      }, { once: true })
+    })) as unknown as typeof fetch,
+  })
+  const failure = await generateFailure(adapter, {
+    messages: [userMessage('x'.repeat(100_000))],
+  })
+  assert.equal(failure.code, 'UPLOAD_TIMEOUT')
+  assert.match(failure.message, /没有完成上传/)
+  assert.match(failure.message, /上行网络/)
+})
+
+test('the header timer starts only after the upload phase completes', async () => {
+  const adapter = makeAdapter({
+    options: () => ({
+      apiBase: 'https://api.commandcode.ai', workingDir: '/tmp/project',
+      modelsCachePath: '',
+      requestTimeoutMs: 20, uploadTimeoutMs: 1_000,
+      streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+      protocol: 'cli' as const,
+    }),
+    fetchImpl: neverSettlingFetch(),
+  })
+  const failure = await generateFailure(adapter, {
+    messages: [userMessage('x'.repeat(100_000))],
+  })
+  assert.equal(failure.code, 'TIMEOUT')
+  assert.match(failure.message, /请求体发送后/)
 })
 
 test('the suggested budget doubles a long timeout instead of flooring it at 5 minutes', () => {

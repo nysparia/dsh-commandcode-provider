@@ -134,7 +134,7 @@ test('stream() strips surrogate tool patterns on all models and inlines non-root
   const bodies: Array<Record<string, unknown>> = []
   const okOpenAi = 'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
   const fetchImpl: typeof fetch = async (_input, init) => {
-    if (typeof init?.body === 'string') bodies.push(JSON.parse(init.body) as Record<string, unknown>)
+    if (init?.body !== undefined && init.body !== null) bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
     return new Response(okOpenAi, { status: 200 })
   }
   const toolSchema = {

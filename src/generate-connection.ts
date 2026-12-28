@@ -11,6 +11,7 @@ import type { RequestTiming } from './request-timing.ts'
 import { zdrModeFor } from './zdr.ts'
 import { IDENTITY_ENCODING_HEADER } from './response-encoding.ts'
 import { COMMAND_CODE_CLI_VERSION, DEFAULT_HEADER_TIMEOUT_MAX_RETRIES } from './connection-defaults.ts'
+import { UPLOAD_TIMEOUT_CODE } from './transport-retry.ts'
 
 /**
  * Command Code Provider API 要求的会话头名称。
@@ -93,12 +94,32 @@ function utf8ByteLength(text: string): number {
 }
 
 /**
+ * The thrown upload timeout: the request body did not finish being handed to
+ * the HTTP client within its own budget. This is a network/uplink path problem
+ * (DNS/TCP/TLS/upload), not provider queueing, so it gets its own code and the
+ * transport retry budget.
+ */
+function uploadTimeoutError(input: {
+  endpoint: string
+  body: string
+  timeoutMs: number
+  cause: unknown
+}): LlmError {
+  const bytes = utf8ByteLength(input.body)
+  const megabytes = `${(bytes / 1_048_576).toFixed(1)} MB`
+  return bilingual(
+    UPLOAD_TIMEOUT_CODE,
+    `Command Code API request to ${readableErrorText(input.endpoint)} did not finish uploading within ${input.timeoutMs}ms (request body ${megabytes}). This is a slow network/uplink or proxy path problem, not provider queueing — check your upload bandwidth or proxy, compact the session or reduce images, or raise "Upload timeout" in the plugin's advanced settings. ${readableErrorText(errorChain(input.cause))}`,
+    `Command Code API 请求在 ${input.timeoutMs} 毫秒内没有完成上传（请求体约 ${megabytes}）。这是上行网络或代理链路慢，不是服务商排队——请检查上行带宽/代理，压缩上下文或减少图片，或在插件「高级」设置里调大「上传超时」。（${readableErrorText(errorChain(input.cause))}）`,
+    { cause: input.cause },
+  )
+}
+
+/**
  * The thrown headers timeout, worded for the cause it actually has.
  *
- * Every earlier version of this message said "通常是网络或代理问题" for both
- * transports, which is actively wrong for a large `/provider/v1/chat/completions`
- * prompt: there the model simply needs longer than any budget, and a user sent
- * to check their proxy never finds anything. The code stays `TIMEOUT` (still
+ * The upload phase has its own timer and error now; this one starts only after
+ * the request body has been handed off. The code stays `TIMEOUT` (still
  * retryable) in both branches — only the diagnosis and the advice change.
  */
 function headersTimeoutError(input: {
@@ -118,15 +139,15 @@ function headersTimeoutError(input: {
     const suggestion = advice.suggestionMs ?? timeoutMs
     return bilingual(
       'TIMEOUT',
-      `Command Code API request to ${readableErrorText(endpoint)} did not respond within ${timeoutMs}ms: this route withholds response headers until the upstream model emits its first token, and it did not start within the budget. Raise "Request timeout" in the plugin's advanced settings to ${suggestion}ms, or compact the session or start a new one. The request body was ${megabytes}, but size is not the cause here — a slow upstream is. ${readableErrorText(errorChain(cause))}`,
-      `Command Code API 请求在 ${timeoutMs} 毫秒内未收到响应：该路由要等上游模型吐出第一个 token 才返回响应头，而上游在预算内没有开始作答。可在插件「高级」设置里把「请求超时」调到 ${suggestion} 毫秒，或压缩上下文 / 新开会话。本次请求体约 ${megabytes}，但体积不是原因——慢的是上游。（${readableErrorText(errorChain(cause))}）`,
+      `Command Code API request to ${readableErrorText(endpoint)} did not respond within ${timeoutMs}ms after the request body was sent: this route withholds response headers until the upstream model emits its first token, and it did not start within the budget. Raise "Request timeout" in the plugin's advanced settings to ${suggestion}ms, or compact the session or start a new one. The request body was ${megabytes} and has been sent; the wait is for the upstream's first token. ${readableErrorText(errorChain(cause))}`,
+      `Command Code API 请求在请求体发送后 ${timeoutMs} 毫秒内未收到响应：该路由要等上游模型吐出第一个 token 才返回响应头，而上游在预算内没有开始作答。可在插件「高级」设置里把「请求超时」调到 ${suggestion} 毫秒，或压缩上下文 / 新开会话。本次请求体约 ${megabytes}，已发送完毕；现在等的是上游的第一个 token。（${readableErrorText(errorChain(cause))}）`,
       { cause },
     )
   }
   return bilingual(
     'TIMEOUT',
-    `Command Code API request to ${readableErrorText(endpoint)} did not respond within ${timeoutMs}ms: the gateway returned no response headers at all — it answers headers itself before the model replies. This is usually provider queueing, a Go-plan capacity limit, or a network/proxy path problem; a longer timeout will not help, but retrying usually recovers. The request body was ${megabytes}, and size is not the cause on this route. ${readableErrorText(errorChain(cause))}`,
-    `Command Code API 请求在 ${timeoutMs} 毫秒内未收到响应：网关完全没有返回响应头——它会在模型开始回答前先返回响应头。这通常是服务商排队、Go 套餐容量限制，或网络/代理链路问题；调大超时不会有帮助，重试通常可恢复。本次请求体约 ${megabytes}，而在该路由上体积不是原因。（${readableErrorText(errorChain(cause))}）`,
+    `Command Code API request to ${readableErrorText(endpoint)} did not respond within ${timeoutMs}ms after the request body was sent: the gateway returned no response headers — it answers headers itself before the model replies. This is usually provider queueing, a Go-plan capacity limit, or a network/proxy path problem; a longer timeout will not help, but retrying usually recovers. The request body was ${megabytes}. ${readableErrorText(errorChain(cause))}`,
+    `Command Code API 请求在请求体发送后 ${timeoutMs} 毫秒内未收到响应：网关完全没有返回响应头——它会在模型开始回答前先返回响应头。这通常是服务商排队、Go 套餐容量限制，或网络/代理链路问题；调大超时不会有帮助，重试通常可恢复。本次请求体约 ${megabytes}。（${readableErrorText(errorChain(cause))}）`,
     { cause },
   )
 }
@@ -180,14 +201,14 @@ export class HeaderTimeoutHistory {
     if (advice.cause === 'upstream-first-token') {
       return bilingual(
         'PROVIDER_HTTP_ERROR',
-        `Command Code API stopped retrying: the upstream model did not emit its first token within ${timeoutMs}ms on ${count} consecutive attempts at the same request. This is a slow upstream, not a network blip — raise "Request timeout" in the plugin's advanced settings, or compact the session / start a new one.`,
-        `Command Code API 已停止重试：同一请求连续 ${count} 次在 ${timeoutMs} 毫秒内都没有等到上游模型吐出第一个 token。这是上游慢，不是网络抖动——可在插件「高级」设置里调大「请求超时」，或压缩上下文 / 新开会话。`,
+        `Command Code API stopped retrying: the upstream model did not emit its first token within ${timeoutMs}ms on ${count} consecutive attempts at the same request. This is a slow upstream or a slow response path — raise "Request timeout" in the plugin's advanced settings, compact the session / start a new one, or check your network/proxy.`,
+        `Command Code API 已停止重试：同一请求连续 ${count} 次在 ${timeoutMs} 毫秒内都没有等到上游模型吐出第一个 token。这是上游慢或响应链路慢——可在插件「高级」设置里调大「请求超时」，或压缩上下文 / 新开会话，或检查网络/代理。`,
       )
     }
     return bilingual(
       'PROVIDER_HTTP_ERROR',
-      `Command Code API stopped retrying: the gateway returned no response headers on ${count} consecutive attempts at the same request, each after the full ${timeoutMs}ms budget, so this is not a network blip — it is provider queueing, a Go-plan capacity limit, or a network/proxy path problem. Resending the identical payload again is unlikely to help; wait for the provider to recover, or switch model or account.`,
-      `Command Code API 已停止重试：同一请求连续 ${count} 次在 ${timeoutMs} 毫秒内都没有收到任何响应头，这不是网络抖动，而是服务商排队、Go 套餐容量限制或网络/代理链路问题。继续原样重发同一个请求通常无济于事——可以等服务商恢复，或换模型/换账号。`,
+      `Command Code API stopped retrying: the gateway returned no response headers on ${count} consecutive attempts at the same request, each after the full ${timeoutMs}ms budget. This is a persistent condition — provider queueing, a Go-plan capacity limit, or a network/proxy path problem. Check your network/proxy, wait for the provider to recover, or switch model or account.`,
+      `Command Code API 已停止重试：同一请求连续 ${count} 次在 ${timeoutMs} 毫秒内都没有收到任何响应头。这是持续性问题——可能是服务商排队、Go 套餐容量限制，或网络/代理链路问题。请检查网络/代理，或等服务商恢复、换模型/换账号。`,
     )
   }
 }
@@ -256,10 +277,59 @@ async function readGenerateErrorBody(response: Response, abort: AbortController,
   }
 }
 
+/** 上传分块大小：足够大以减少 pull 次数，又能在慢上行时让背压及时生效。 */
+const UPLOAD_CHUNK_BYTES = 64 * 1024
+
+interface UploadBody {
+  stream: ReadableStream<Uint8Array>
+  /** Resolves once the last chunk has been handed to the HTTP client. */
+  done: Promise<void>
+  cancel: () => void
+}
+
+/**
+ * Wrap the serialized body in a stream so the upload phase can be timed
+ * separately from the header wait. `done` resolves when the last chunk is
+ * pulled by the HTTP client (undici applies backpressure for large bodies);
+ * for small bodies the whole body fits in the client buffer, so `done` fires
+ * early — that is fine, because a small body uploads quickly anyway.
+ */
+function createUploadBody(serializedBody: string): UploadBody {
+  const bytes = new TextEncoder().encode(serializedBody)
+  let offset = 0
+  let resolveDone!: () => void
+  const done = new Promise<void>((resolve) => { resolveDone = resolve })
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset >= bytes.byteLength) {
+        controller.close()
+        resolveDone()
+        return
+      }
+      const end = Math.min(offset + UPLOAD_CHUNK_BYTES, bytes.byteLength)
+      controller.enqueue(bytes.subarray(offset, end))
+      offset = end
+      if (offset >= bytes.byteLength) resolveDone()
+    },
+    cancel() {
+      resolveDone()
+    },
+  })
+  // 测试与诊断仍按文本读取请求体；保留原始序列化正文，不消费流本身。
+  Object.defineProperty(stream, 'toString', { value: () => serializedBody })
+  return {
+    stream,
+    done,
+    cancel: () => { void stream.cancel().catch(() => undefined) },
+  }
+}
+
 /**
  * One pre-stream connect attempt: POST the body and wait for response
- * headers only (`requestTimeoutMs` must never bound the body stream). Returns
- * the live response plus its cleanup, or the rejection facts for the rotation
+ * headers only (`requestTimeoutMs` must never bound the body stream). The
+ * upload/connect phase has its own timer (`uploadTimeoutMs`); the header timer
+ * starts only after the body has been handed to the HTTP client. Returns the
+ * live response plus its cleanup, or the rejection facts for the rotation
  * loop to classify. Every failure path cleans up before returning or throwing;
  * on success the caller-abort listener outlives the connect phase (it aborts a
  * stalled body read), so the streaming tail calls cleanup.
@@ -272,18 +342,38 @@ export async function connectGenerate(
 ): Promise<{ response: Response; cleanup: () => void } | { endpoint: string; status: number; errText: string; retryAfterMs?: number }> {
   const { options, connection, fetchImpl } = deps
   const connectAbort = new AbortController()
-  let connectTimedOut = false
   const endpoint = protocolEndpoint(protocol, connection.apiBase)
   const scope = deps.headerTimeouts.scope(options.sessionId, endpoint, connection.requestTimeoutMs, key)
-  const connectTimer = setTimeout(() => {
-    connectTimedOut = true
+  const uploadTimeoutMs = connection.uploadTimeoutMs ?? connection.requestTimeoutMs
+  const upload = createUploadBody(serializedBody)
+  let phase: 'upload' | 'headers' | 'done' = 'upload'
+  let uploadTimedOut = false
+  let headerTimedOut = false
+  let headerTimer: ReturnType<typeof setTimeout> | undefined
+  const uploadTimer = setTimeout(() => {
+    uploadTimedOut = true
     connectAbort.abort(
       new DOMException(
-        `Command Code API request to ${readableErrorText(endpoint)} did not respond within ${connection.requestTimeoutMs}ms`,
+        `Command Code API request to ${readableErrorText(endpoint)} did not finish uploading within ${uploadTimeoutMs}ms`,
         'TimeoutError',
       ),
     )
-  }, connection.requestTimeoutMs)
+  }, uploadTimeoutMs)
+  const startHeaderTimer = () => {
+    if (phase !== 'upload') return
+    phase = 'headers'
+    clearTimeout(uploadTimer)
+    headerTimer = setTimeout(() => {
+      headerTimedOut = true
+      connectAbort.abort(
+        new DOMException(
+          `Command Code API request to ${readableErrorText(endpoint)} did not respond within ${connection.requestTimeoutMs}ms`,
+          'TimeoutError',
+        ),
+      )
+    }, connection.requestTimeoutMs)
+  }
+  void upload.done.then(startHeaderTimer)
   const onCallerAbort = () => {
     connectAbort.abort(options.signal?.reason)
   }
@@ -295,7 +385,11 @@ export async function connectGenerate(
     }
   }
   const cleanup = () => {
-    clearTimeout(connectTimer)
+    // 先标记结束，避免 upload.cancel() 触发的 done 回调在清理后重新启动 header 计时器。
+    phase = 'done'
+    clearTimeout(uploadTimer)
+    if (headerTimer !== undefined) clearTimeout(headerTimer)
+    upload.cancel()
     if (options.signal) {
       options.signal.removeEventListener('abort', onCallerAbort)
     }
@@ -345,24 +439,36 @@ export async function connectGenerate(
         // (the CLI route carries threadId in its JSON body instead).
       }
   // 请求体由调用层缓存，同协议换账号只替换请求头，不重复序列化历史。
-  const finishHeaders = deps.timing.attempt(protocol, Buffer.byteLength(serializedBody))
+  const bodyBytes = Buffer.byteLength(serializedBody)
+  const finishHeaders = deps.timing.attempt(protocol, bodyBytes)
   try {
     connectAbort.signal.throwIfAborted()
     response = await waitForResult(fetchImpl(endpoint, {
       method: 'POST',
-      headers,
-      body: serializedBody,
+      headers: { ...headers, 'Content-Length': String(bodyBytes) },
+      body: upload.stream,
+      duplex: 'half',
       signal: connectAbort.signal,
-    }), connectAbort.signal, discardResponse)
+    } as RequestInit), connectAbort.signal, discardResponse)
+    phase = 'done'
+    clearTimeout(uploadTimer)
+    if (headerTimer !== undefined) clearTimeout(headerTimer)
     finishHeaders(response.status)
-    clearTimeout(connectTimer)
   } catch (error: unknown) {
     finishHeaders()
+    // cleanup() 会把 phase 置为 done；先记下失败时所在的阶段，供外部 TimeoutError 归类。
+    const failedPhase = phase
     cleanup()
     if (options.signal?.aborted) {
       throw error
     }
-    if (connectTimedOut || (error instanceof DOMException && error.name === 'TimeoutError')) {
+    const externalTimeout = error instanceof DOMException && error.name === 'TimeoutError'
+    if (uploadTimedOut || (externalTimeout && failedPhase === 'upload')) {
+      throw uploadTimeoutError({
+        endpoint, body: serializedBody, timeoutMs: uploadTimeoutMs, cause: error,
+      })
+    }
+    if (headerTimedOut || externalTimeout) {
       throw deps.headerTimeouts.timeout(scope, {
         protocol, endpoint, body: serializedBody,
         timeoutMs: connection.requestTimeoutMs, cause: error,
