@@ -128,8 +128,6 @@ function headersTimeoutError(input: {
   body: string
   timeoutMs: number
   cause: unknown
-  /** Consecutive-timeout retry budget; absent means the default. */
-  maxRetries?: number
 }): LlmError {
   const { protocol, endpoint, timeoutMs, cause } = input
   const bytes = utf8ByteLength(input.body)
@@ -179,7 +177,7 @@ export class HeaderTimeoutHistory {
     this.streaks.delete(scope)
   }
 
-  timeout(scope: string, input: Parameters<typeof headersTimeoutError>[0]): LlmError {
+  timeout(scope: string, input: Parameters<typeof headersTimeoutError>[0] & { maxRetries?: number }): LlmError {
     const { timeoutMs } = input
     const maxRetries = input.maxRetries ?? DEFAULT_HEADER_TIMEOUT_MAX_RETRIES
     const fingerprint = createHash('sha256').update(input.body).digest('hex')
