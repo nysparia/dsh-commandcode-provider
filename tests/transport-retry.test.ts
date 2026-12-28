@@ -241,6 +241,50 @@ test('the 0.4 agent/request-finish waterfall gets the same budgets, and successf
   await assert.rejects(dispatch(transient('SERVER', 'HTTP 520')), /3 次自动重试.*SERVER.*HTTP 520/)
 })
 
+test('header timeouts are not counted by the transient budget through the waterfall', async () => {
+  // `TIMEOUT` is bounded by HeaderTimeoutHistory's streak, not by
+  // transientMaxRetries. Counting it here too made the smaller budget win:
+  // raising headerTimeoutMaxRetries above transientMaxRetries had no effect and
+  // the terminal message degraded to the generic transient one.
+  const { registerRetryHooks } = await import('../src/host-retry.ts')
+  type Listener = (...args: any[]) => unknown
+  const listeners = new Map<string, Listener[]>()
+  const host = {
+    on(name: string, fn: Listener, opts?: { prepend?: boolean }) {
+      const list = listeners.get(name) ?? []
+      if (opts?.prepend) list.unshift(fn)
+      else list.push(fn)
+      listeners.set(name, list)
+    },
+    logger: { warn() {} },
+  }
+  registerRetryHooks(host as unknown as Parameters<typeof registerRetryHooks>[0], 'commandcode', () => 5, () => 1)
+  const finish = listeners.get('agent/request-finish') ?? []
+  const agent = { session: {} }
+  const signal = new AbortController().signal
+  const next = async () => 'handled by host' as const
+  const dispatch = (payload: object): Promise<unknown> => {
+    const call = (index: number): Promise<unknown> => {
+      const fn = finish[index]
+      return fn === undefined ? next() : Promise.resolve(fn(payload, () => call(index + 1)))
+    }
+    return call(0)
+  }
+  const failed = (code: string) => ({
+    agent,
+    config: { provider: 'commandcode' },
+    reason: { kind: 'error', failure: { code, message: code } },
+    signal,
+  })
+  // transientMaxRetries = 1: SERVER exhausts after one retry, but TIMEOUT
+  // never consumes that budget and always delegates to the host executor.
+  assert.equal(await dispatch(failed('SERVER')), 'handled by host')
+  await assert.rejects(dispatch(failed('SERVER')), /1 次自动重试/)
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(await dispatch(failed('TIMEOUT')), 'handled by host')
+  }
+})
+
 test('the Host schema bound is the ceiling the module exports', async () => {
   // The client bundle cannot import this node-side module, so the settings page
   // mirrors the bound as a literal: one below this rejects a value the Host

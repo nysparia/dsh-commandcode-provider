@@ -612,8 +612,10 @@ interface Config {
   transportMaxRetries?: number;
   /**
    * Ordinary transient failures (SERVER, EMPTY_RESPONSE, THROTTLED,
-   * REASONING_LIMIT, TIMEOUT) one request absorbs before the failure surfaces;
-   * defaults to 3. 0 surfaces every such failure immediately.
+   * REASONING_LIMIT, STREAM_IDLE_TIMEOUT, HTTP_408) one request absorbs before
+   * the failure surfaces; defaults to 3. 0 surfaces every such failure
+   * immediately. Header timeouts are NOT counted here — they have their own
+   * `headerTimeoutMaxRetries` budget.
    */
   transientMaxRetries?: number;
   /**
@@ -1166,10 +1168,11 @@ declare class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Comman
   /**
    * The official executor owns backoff and provider reset waits. Its high
    * route-wide cap lets a confirmed `RATE_LIMIT` window recover in-session;
-   * our request-error listeners limit each transient code (`SERVER`/`TIMEOUT`/
+   * our request-error listeners limit each transient code (`SERVER`/
    * `EMPTY_RESPONSE`/`REASONING_LIMIT`/`THROTTLED`/`STREAM_IDLE_TIMEOUT`/
    * `HTTP_408`) to its own three-retry budget, and `TRANSPORT`/`UPLOAD_TIMEOUT`
-   * to the separate transport budget.
+   * to the separate transport budget. `TIMEOUT` is bounded by the header-timeout
+   * streak (`headerTimeoutMaxRetries`) instead, so the two budgets never fight.
    * Waits double from 500 ms and cap at 15 minutes (±10% jitter). Permanent failures
    * (an invalid key's `INVALID_CREDENTIAL`, `UNSUPPORTED_CONTENT`, plan
    * rejections) are absent from the whitelist and surface immediately instead

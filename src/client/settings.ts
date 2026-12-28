@@ -114,8 +114,9 @@ export interface SettingsPageState {
   transportMaxRetries: StagedField
   /**
    * transientMaxRetries draft: how many ordinary transient failures
-   * (SERVER/EMPTY_RESPONSE/THROTTLED/REASONING_LIMIT/TIMEOUT) one request
-   * absorbs before the failure surfaces. Unset means the Host default (3).
+   * (SERVER/EMPTY_RESPONSE/THROTTLED/REASONING_LIMIT/STREAM_IDLE_TIMEOUT/HTTP_408)
+   * one request absorbs before the failure surfaces. Unset means the Host
+   * default (3). Header timeouts are bounded by headerTimeoutMaxRetries instead.
    */
   transientMaxRetries: StagedField
   /**

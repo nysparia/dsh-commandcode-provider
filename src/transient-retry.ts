@@ -7,8 +7,12 @@ export const THROTTLED_CODE = 'THROTTLED'
 export const STREAM_IDLE_TIMEOUT_CODE = 'STREAM_IDLE_TIMEOUT'
 /** 服务端返回 HTTP 408：与客户端等响应头超时分开计数。 */
 export const HTTP_408_CODE = 'HTTP_408'
+// `TIMEOUT` 故意不在这里：它只由响应头超时产生，由 HeaderTimeoutHistory 的
+// 连击计数（headerTimeoutMaxRetries）单独约束。两边都计数时，较小的那个会
+// 静默截断另一个——把 headerTimeoutMaxRetries 调大也无效，而且终止文案会
+// 退化成通用的 transient 提示，丢掉响应头超时的专门诊断。
 const boundedCodes = new Set([
-  'EMPTY_RESPONSE', 'REASONING_LIMIT', 'SERVER', 'TIMEOUT', THROTTLED_CODE,
+  'EMPTY_RESPONSE', 'REASONING_LIMIT', 'SERVER', THROTTLED_CODE,
   STREAM_IDLE_TIMEOUT_CODE, HTTP_408_CODE,
 ])
 /** 每个智能体、每种错误码各自计数：不同故障不再互相消耗重试额度。 */

@@ -63,8 +63,10 @@ export interface Config {
   transportMaxRetries?: number
   /**
    * Ordinary transient failures (SERVER, EMPTY_RESPONSE, THROTTLED,
-   * REASONING_LIMIT, TIMEOUT) one request absorbs before the failure surfaces;
-   * defaults to 3. 0 surfaces every such failure immediately.
+   * REASONING_LIMIT, STREAM_IDLE_TIMEOUT, HTTP_408) one request absorbs before
+   * the failure surfaces; defaults to 3. 0 surfaces every such failure
+   * immediately. Header timeouts are NOT counted here — they have their own
+   * `headerTimeoutMaxRetries` budget.
    */
   transientMaxRetries?: number
   /**
