@@ -473,8 +473,9 @@ function ModelNamesCard({ state, disabled, t, onNames }: Pick<FormCardProps, 'st
 /**
  * 高级设置: the privacy, web-search and display switches that used to live in
  * the removed 集成与显示 group, followed by the image-cache switch. The API
- * base and the three network limits are deliberately not rendered here; the
- * stored values keep working.
+ * base and the retry limits are deliberately not rendered here; the stored
+ * values keep working. The three timeout fields are rendered because the
+ * timeout errors tell the user to raise them here.
  */
 export function AdvancedSection({ state, disabled, t, onEdit, onReset, expanded, onToggle, onZdrOverrides }: FormCardProps & FoldProps & {
   onZdrOverrides(ids: string[]): void
@@ -549,6 +550,45 @@ export function AdvancedSection({ state, disabled, t, onEdit, onReset, expanded,
           onEdit={(text) => onEdit('offloadSeenImagesForCache', text)}
           onReset={() => onReset('offloadSeenImagesForCache')}
           t={t}
+        />
+        <SettingsRowField
+          id="cc-request-timeout"
+          label={t('requestTimeoutMs')}
+          hint={t('requestTimeoutMsHint')}
+          resetLabel={t('reset')}
+          invalidLabel={invalidCopy(state.requestTimeoutMs.invalidReason, t, 'duration')}
+          disabled={disabled}
+          numeric
+          t={t}
+          {...state.requestTimeoutMs}
+          onEdit={(text) => onEdit('requestTimeoutMs', text)}
+          onReset={() => onReset('requestTimeoutMs')}
+        />
+        <SettingsRowField
+          id="cc-upload-timeout"
+          label={t('uploadTimeoutMs')}
+          hint={t('uploadTimeoutMsHint')}
+          resetLabel={t('reset')}
+          invalidLabel={invalidCopy(state.uploadTimeoutMs.invalidReason, t, 'duration')}
+          disabled={disabled}
+          numeric
+          t={t}
+          {...state.uploadTimeoutMs}
+          onEdit={(text) => onEdit('uploadTimeoutMs', text)}
+          onReset={() => onReset('uploadTimeoutMs')}
+        />
+        <SettingsRowField
+          id="cc-stream-idle-timeout"
+          label={t('streamIdleTimeoutMs')}
+          hint={t('streamIdleTimeoutMsHint')}
+          resetLabel={t('reset')}
+          invalidLabel={invalidCopy(state.streamIdleTimeoutMs.invalidReason, t, 'duration')}
+          disabled={disabled}
+          numeric
+          t={t}
+          {...state.streamIdleTimeoutMs}
+          onEdit={(text) => onEdit('streamIdleTimeoutMs', text)}
+          onReset={() => onReset('streamIdleTimeoutMs')}
         />
       </div>
     </FoldableGroup>

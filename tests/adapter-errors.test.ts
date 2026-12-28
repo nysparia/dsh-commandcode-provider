@@ -433,7 +433,21 @@ test('an answered request ends a header-timeout streak', async () => {
       requestTimeoutMs: 30, streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,
       protocol: 'cli' as const,
     }),
-    fetchImpl: (async (_url: unknown, init?: { signal?: AbortSignal }) => {
+    fetchImpl: (async (_url: unknown, init?: { signal?: AbortSignal; body?: unknown }) => {
+      // Consume the request body so the upload phase completes and the header
+      // timer starts; then never answer while `silent`.
+      const body = init?.body
+      if (body instanceof ReadableStream) {
+        void (async () => {
+          const reader = body.getReader()
+          try {
+            for (;;) {
+              const { done } = await reader.read()
+              if (done) break
+            }
+          } catch { /* aborted */ }
+        })()
+      }
       if (silent) {
         await new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {

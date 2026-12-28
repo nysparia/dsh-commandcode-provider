@@ -65,12 +65,15 @@ export function Notice({ tone = 'neutral', icon, title, actions, role = 'status'
   )
 }
 
-type AdvancedField = 'zdr' | 'webSearch' | 'showSidebarQuota' | 'offloadSeenImagesForCache'
+type AdvancedField = 'zdr' | 'webSearch' | 'showSidebarQuota' | 'offloadSeenImagesForCache' | 'requestTimeoutMs' | 'uploadTimeoutMs' | 'streamIdleTimeoutMs'
 const ADVANCED_FIELDS: readonly AdvancedField[] = [
   'zdr',
   'webSearch',
   'showSidebarQuota',
   'offloadSeenImagesForCache',
+  'requestTimeoutMs',
+  'uploadTimeoutMs',
+  'streamIdleTimeoutMs',
 ]
 
 type ModelsField = 'filterModelsByPlan'

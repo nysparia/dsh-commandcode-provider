@@ -940,7 +940,21 @@ test('stream() aborts the generate request when the connection phase exceeds req
     }),
     // Simulate undici: hang until the composed request signal aborts, then
     // throw the same TimeoutError a real fetch would.
-    fetchImpl: (async (_url: unknown, init?: { signal?: AbortSignal }) => {
+    fetchImpl: (async (_url: unknown, init?: { signal?: AbortSignal; body?: unknown }) => {
+      // Consume the request body so the upload phase completes and the header
+      // timer starts; then hang until the composed request signal aborts.
+      const body = init?.body
+      if (body instanceof ReadableStream) {
+        void (async () => {
+          const reader = body.getReader()
+          try {
+            for (;;) {
+              const { done } = await reader.read()
+              if (done) break
+            }
+          } catch { /* aborted */ }
+        })()
+      }
       const signal = init?.signal
       const t0 = Date.now()
       while (!signal?.aborted) {

@@ -576,12 +576,12 @@ test('方案 A 设置页直接复用原生分组与按需底栏，不挂载顶�
     '只有账户分组体去掉缩进，其余三组保持原样',
   )
 
-  // 连接参数不再渲染（行为仍由配置层保留）：四个旧输入 id 一个都不在树里。
-  const removedIds = ['cc-api-base', 'cc-request-timeout', 'cc-stream-idle-timeout', 'cc-transport-max-retries']
+  // 连接参数不再渲染（行为仍由配置层保留）：API 地址与网络失败重试次数仍不挂控件。
+  const removedIds = ['cc-api-base', 'cc-transport-max-retries']
   assert.equal(
     root.root.findAll((node) => removedIds.includes(String(node.props.id))).length,
     0,
-    'API 地址与三个网络参数只撤下 UI，不应再挂控件',
+    'API 地址与网络失败重试次数只撤下 UI，不应再挂控件',
   )
 
   // 高级设置保留四个开关，顺序与需求一致：ZDR → 联网搜索 → 侧边栏额度 → 图片缓存。
@@ -596,12 +596,13 @@ test('方案 A 设置页直接复用原生分组与按需底栏，不挂载顶�
     1,
     '高级设置必须有 ZDR 例外模型选择器',
   )
-  // 旧的连接字段（API 地址、超时）仍不在这里；唯一允许的 input 是模型多选
-  // 自己的搜索框。
+  // 旧的连接字段（API 地址、重试次数）仍不在这里；允许的 input 是模型多选
+  // 自己的搜索框，以及三个超时（报错文案会引导用户来这里调）。
   assert.ok(
     advancedBody.findAll((node) => node.type === 'input')
-      .every((node) => node.props['data-cc-search-input'] === true),
-    '高级设置里不应再有旧的文本/数字输入',
+      .every((node) => node.props['data-cc-search-input'] === true
+        || ['cc-request-timeout', 'cc-upload-timeout', 'cc-stream-idle-timeout'].includes(String(node.props.id))),
+    '高级设置里只保留模型多选搜索框与三个超时输入',
   )
 
   // 无未保存改动时不渲染底部保存栏，也没有旧版顶部 StatusStrip。
@@ -664,8 +665,12 @@ test('模型显示与上下文分组的顺序、表头与行内重置', () => {
   )
 
   // 默认预算的两个字段是真正的行：标签和输入框在同一行、输入框走行式宽度。
+  // 高级设置里的三个超时也走同一行式输入，排在上下文组之后。
   const rowInputs = root.root.findAll((node) => node.type === 'input' && String(node.props.className).includes('cc-fieldRowInput'))
-  assert.deepEqual(rowInputs.map((node) => node.props.id), ['cc-context-window', 'cc-max-output-tokens'])
+  assert.deepEqual(rowInputs.map((node) => node.props.id), [
+    'cc-context-window', 'cc-max-output-tokens',
+    'cc-request-timeout', 'cc-upload-timeout', 'cc-stream-idle-timeout',
+  ])
   for (const input of rowInputs) {
     const row = root.root.findAll((node) => node.props.className === 'cc-row').find((candidate) =>
       candidate.findAll((child) => child.props.id === input.props.id).length > 0)

@@ -299,6 +299,9 @@ function createUploadBody(serializedBody: string): UploadBody {
   let offset = 0
   let resolveDone!: () => void
   const done = new Promise<void>((resolve) => { resolveDone = resolve })
+  // highWaterMark: 0 —— 流不预取，pull 只在消费者真正要数据时才触发。
+  // 默认的 1 会在流创建后立刻把第一块（小请求体就是全部）塞进内部队列，
+  // done 随即 resolve，上传计时器被提前清掉，慢连接会被误算进响应头等待。
   const stream = new ReadableStream<Uint8Array>({
     pull(controller) {
       if (offset >= bytes.byteLength) {
@@ -314,7 +317,7 @@ function createUploadBody(serializedBody: string): UploadBody {
     cancel() {
       resolveDone()
     },
-  })
+  }, { highWaterMark: 0 })
   // 测试与诊断仍按文本读取请求体；保留原始序列化正文，不消费流本身。
   Object.defineProperty(stream, 'toString', { value: () => serializedBody })
   return {

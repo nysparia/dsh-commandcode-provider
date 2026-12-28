@@ -89,6 +89,9 @@ const VALID_ADVANCED = {
   webSearch: staged(false),
   showSidebarQuota: staged(false),
   offloadSeenImagesForCache: staged(false),
+  requestTimeoutMs: staged(false),
+  uploadTimeoutMs: staged(false),
+  streamIdleTimeoutMs: staged(false),
   zdrOverrides: [],
 }
 
