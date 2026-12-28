@@ -28,6 +28,7 @@ import { titleEffortIntent, buildCliBody, buildMessagesBody, buildOpenAIBody, as
 import type { CommandCodeUsageReport } from './usage-types.ts'
 import { windowVerdict, parseWindowLimit } from './usage-parser.ts'
 import { type GenerateConnectDeps, connectGenerate, HeaderTimeoutHistory, providerSessionId } from './generate-connection.ts'
+import { type Transport, defaultTransport, fetchTransport } from './transport.ts'
 export { headersTimeoutAdvice, projectSlugFromPath } from './generate-connection.ts'
 export type { SurfaceImagePolicy } from './request-images.ts'
 export type { CommandCodeConnectionOptions, ResolveAttachments, SessionTitleEffort } from './request-options.ts'
@@ -342,6 +343,12 @@ export interface CommandCodeAdapterDeps<C extends CommandCodeConnectionOptions =
   resolveAccountKeys?: (connection: C) => Promise<readonly string[]>
   /** HTTP transport override (tests); defaults to the global `fetch`. */
   fetchImpl?: typeof fetch
+  /**
+   * Chat-request transport override (tests). When omitted, an injected
+   * `fetchImpl` is wrapped as a transport so existing mocks keep working;
+   * otherwise the node transport is used.
+   */
+  transport?: Transport
   /** Resolve the optional durable attachment service for image input (tests); defaults to none. */
   resolveAttachments?: ResolveAttachments
   /**
@@ -405,6 +412,7 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
   })
   private readonly http: AccountHttp
   private readonly fetchImpl: typeof fetch
+  private readonly transport: Transport
   private readonly resolveAttachments: ResolveAttachments | undefined
   /**
    * The durable-offload contract, resolved once (tests may inject a stub). The
@@ -445,6 +453,7 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
     // then overflowed the model window on the uncompressed history (issue #119).
     // Explicit injection is unchanged; it remains the test/custom seam.
     this.fetchImpl = deps.fetchImpl ?? ((input, init) => globalThis.fetch(input, init))
+    this.transport = deps.transport ?? (deps.fetchImpl ? fetchTransport(deps.fetchImpl) : defaultTransport)
     this.http = new AccountHttp(this.fetchImpl)
     this.resolveAttachments = deps.resolveAttachments
     this.surfaceOffload = deps.imageOffload ?? ENGINE_IMAGE_POLICY
@@ -1385,7 +1394,7 @@ export class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Command
     let responseMetadata: ResponseMetadata = { protocol, headers: {} }
     const resolvedProviderSessionId = providerSessionId(options.sessionId)
     const connectDeps: GenerateConnectDeps = {
-      options, connection, sessionId: resolvedProviderSessionId, fetchImpl: this.fetchImpl, timing, headerTimeouts: this.headerTimeouts,
+      options, connection, sessionId: resolvedProviderSessionId, transport: this.transport, timing, headerTimeouts: this.headerTimeouts,
       onResponse: (response, endpoint) => {
         responseMetadata = { protocol, headers: responseIdentifiers(response.headers) }
         const traceEffort = protocol === 'messages' ? recordOrEmpty(body.output_config).effort

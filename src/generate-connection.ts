@@ -12,6 +12,7 @@ import { zdrModeFor } from './zdr.ts'
 import { IDENTITY_ENCODING_HEADER } from './response-encoding.ts'
 import { COMMAND_CODE_CLI_VERSION, DEFAULT_HEADER_TIMEOUT_MAX_RETRIES } from './connection-defaults.ts'
 import { UPLOAD_TIMEOUT_CODE } from './transport-retry.ts'
+import type { Transport } from './transport.ts'
 
 /**
  * Command Code Provider API 要求的会话头名称。
@@ -226,7 +227,7 @@ export interface GenerateConnectDeps {
   connection: CommandCodeConnectionOptions
   /** 本次调用解析好的 Provider API 会话标识；单次 `stream()` 内的重试与换号复用同一值。 */
   sessionId: string
-  fetchImpl: typeof fetch
+  transport: Transport
   timing: RequestTiming
   headerTimeouts: HeaderTimeoutHistory
   /** Observe headers even on rejected attempts before rotation/fallback. */
@@ -275,56 +276,6 @@ async function readGenerateErrorBody(response: Response, abort: AbortController,
   }
 }
 
-/** 上传分块大小：足够大以减少 pull 次数，又能在慢上行时让背压及时生效。 */
-const UPLOAD_CHUNK_BYTES = 64 * 1024
-
-interface UploadBody {
-  stream: ReadableStream<Uint8Array>
-  /** Resolves once the last chunk has been handed to the HTTP client. */
-  done: Promise<void>
-  cancel: () => void
-}
-
-/**
- * Wrap the serialized body in a stream so the upload phase can be timed
- * separately from the header wait. `done` resolves when the last chunk is
- * pulled by the HTTP client (undici applies backpressure for large bodies);
- * for small bodies the whole body fits in the client buffer, so `done` fires
- * early — that is fine, because a small body uploads quickly anyway.
- */
-function createUploadBody(serializedBody: string): UploadBody {
-  const bytes = new TextEncoder().encode(serializedBody)
-  let offset = 0
-  let resolveDone!: () => void
-  const done = new Promise<void>((resolve) => { resolveDone = resolve })
-  // highWaterMark: 0 —— 流不预取，pull 只在消费者真正要数据时才触发。
-  // 默认的 1 会在流创建后立刻把第一块（小请求体就是全部）塞进内部队列，
-  // done 随即 resolve，上传计时器被提前清掉，慢连接会被误算进响应头等待。
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      if (offset >= bytes.byteLength) {
-        controller.close()
-        resolveDone()
-        return
-      }
-      const end = Math.min(offset + UPLOAD_CHUNK_BYTES, bytes.byteLength)
-      controller.enqueue(bytes.subarray(offset, end))
-      offset = end
-      if (offset >= bytes.byteLength) resolveDone()
-    },
-    cancel() {
-      resolveDone()
-    },
-  }, { highWaterMark: 0 })
-  // 测试与诊断仍按文本读取请求体；保留原始序列化正文，不消费流本身。
-  Object.defineProperty(stream, 'toString', { value: () => serializedBody })
-  return {
-    stream,
-    done,
-    cancel: () => { void stream.cancel().catch(() => undefined) },
-  }
-}
-
 /**
  * One pre-stream connect attempt: POST the body and wait for response
  * headers only (`requestTimeoutMs` must never bound the body stream). The
@@ -341,12 +292,11 @@ export async function connectGenerate(
   protocol: CommandCodeProtocol,
   serializedBody: string,
 ): Promise<{ response: Response; cleanup: () => void } | { endpoint: string; status: number; errText: string; retryAfterMs?: number }> {
-  const { options, connection, fetchImpl } = deps
+  const { options, connection, transport } = deps
   const connectAbort = new AbortController()
   const endpoint = protocolEndpoint(protocol, connection.apiBase)
   const scope = deps.headerTimeouts.scope(options.sessionId, endpoint, connection.requestTimeoutMs, key)
   const uploadTimeoutMs = connection.uploadTimeoutMs ?? connection.requestTimeoutMs
-  const upload = createUploadBody(serializedBody)
   let phase: 'upload' | 'headers' | 'done' = 'upload'
   let uploadTimedOut = false
   let headerTimedOut = false
@@ -374,7 +324,6 @@ export async function connectGenerate(
       )
     }, connection.requestTimeoutMs)
   }
-  void upload.done.then(startHeaderTimer)
   const onCallerAbort = () => {
     connectAbort.abort(options.signal?.reason)
   }
@@ -386,11 +335,10 @@ export async function connectGenerate(
     }
   }
   const cleanup = () => {
-    // 先标记结束，避免 upload.cancel() 触发的 done 回调在清理后重新启动 header 计时器。
+    // 先标记结束，避免迟到的 sent 回调在清理后重新启动 header 计时器。
     phase = 'done'
     clearTimeout(uploadTimer)
     if (headerTimer !== undefined) clearTimeout(headerTimer)
-    upload.cancel()
     if (options.signal) {
       options.signal.removeEventListener('abort', onCallerAbort)
     }
@@ -444,13 +392,17 @@ export async function connectGenerate(
   const finishHeaders = deps.timing.attempt(protocol, bodyBytes)
   try {
     connectAbort.signal.throwIfAborted()
-    response = await waitForResult(fetchImpl(endpoint, {
+    const attempt = transport({
+      url: endpoint,
       method: 'POST',
       headers: { ...headers, 'Content-Length': String(bodyBytes) },
-      body: upload.stream,
-      duplex: 'half',
+      body: serializedBody,
       signal: connectAbort.signal,
-    } as RequestInit), connectAbort.signal, discardResponse)
+    })
+    // 请求体真正交给 OS 之后才开始算响应头等待；fetch 的 body 流在缓冲完成时
+    // 就 resolve，小请求体还没连上服务器，不能作为这个信号。
+    void attempt.sent.then(startHeaderTimer)
+    response = await waitForResult(attempt.response, connectAbort.signal, discardResponse)
     phase = 'done'
     clearTimeout(uploadTimer)
     if (headerTimer !== undefined) clearTimeout(headerTimer)

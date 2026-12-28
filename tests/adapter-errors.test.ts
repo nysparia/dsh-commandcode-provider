@@ -329,12 +329,11 @@ test('upload timeout is classified as UPLOAD_TIMEOUT, not a gateway header timeo
       streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,
       protocol: 'cli' as const,
     }),
-    // Never read the body: a >64 KiB body cannot finish its upload phase.
-    fetchImpl: ((_url: unknown, init?: { signal?: AbortSignal }) => new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => {
-        reject(new DOMException('This operation was aborted', 'AbortError'))
-      }, { once: true })
-    })) as unknown as typeof fetch,
+    // The transport never reports the body as sent: the upload phase cannot finish.
+    transport: () => ({
+      sent: new Promise<void>(() => {}),
+      response: new Promise<Response>(() => {}),
+    }),
   })
   const failure = await generateFailure(adapter, {
     messages: [userMessage('x'.repeat(100_000))],

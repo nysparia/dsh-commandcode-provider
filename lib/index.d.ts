@@ -1000,6 +1000,30 @@ interface CommandCodeUsageReport {
    */
   blocked?: UsageBlockReason;
 }
+/**
+ * One request handed to the transport.
+ *
+ * `body` stays a string so the test seam (`fetchImpl`) can keep inspecting the
+ * serialized JSON exactly as before; the node transport encodes it once.
+ */
+interface TransportRequest {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string;
+  signal: AbortSignal;
+}
+/**
+ * One in-flight attempt.
+ *
+ * `sent` resolves when the request body has been fully handed to the OS — the
+ * signal the upload timer needs. `response` resolves with the response headers.
+ */
+interface TransportAttempt {
+  readonly sent: Promise<void>;
+  readonly response: Promise<Response>;
+}
+type Transport = (request: TransportRequest) => TransportAttempt;
 declare function projectSlugFromPath(pathName: string): string;
 declare const COMMAND_CODE_CLI_VERSION = "1.100.3";
 declare const DEFAULT_API_BASE = "https://api.commandcode.ai";
@@ -1112,6 +1136,12 @@ interface CommandCodeAdapterDeps<C extends CommandCodeConnectionOptions = Comman
   resolveAccountKeys?: (connection: C) => Promise<readonly string[]>;
   /** HTTP transport override (tests); defaults to the global `fetch`. */
   fetchImpl?: typeof fetch;
+  /**
+   * Chat-request transport override (tests). When omitted, an injected
+   * `fetchImpl` is wrapped as a transport so existing mocks keep working;
+   * otherwise the node transport is used.
+   */
+  transport?: Transport;
   /** Resolve the optional durable attachment service for image input (tests); defaults to none. */
   resolveAttachments?: ResolveAttachments;
   /**
@@ -1143,6 +1173,7 @@ declare class CommandCodeAdapter<C extends CommandCodeConnectionOptions = Comman
   private readonly gatewayFacts;
   private readonly http;
   private readonly fetchImpl;
+  private readonly transport;
   private readonly resolveAttachments;
   /**
    * The durable-offload contract, resolved once (tests may inject a stub). The
